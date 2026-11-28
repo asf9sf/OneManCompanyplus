@@ -62,10 +62,10 @@ OneManCompany is an open-source OS that lets anyone build and run a complete AI-
 📈 **Gets smarter with use**: *Your team forgets nothing — even the AI employees it forgets.* Every retrospective and 1-on-1 becomes lasting experience. Tell them once, they learn. Tell them twice, they remember. Still no good? Replace them — the next one already heard what happened to the last one.
 
 ```bash
-npx @1mancompany/onemancompany
+git clone https://github.com/asf9sf/OneManCompany.git && cd OneManCompany && bash start.sh
 ```
 
-> **One command. A full AI company in your browser.** No Python, no Docker, no config — just run it.
+> **Clone and run. A full AI company in your browser.** `start.sh` installs Python 3.12 and all dependencies for you.
 >
 > If this project is useful to you, please consider giving it a ⭐ — it helps others discover OneManCompany.
 
@@ -212,110 +212,66 @@ These aren't toy demos — each AI company produces **product-level deliverables
 
 ## Quick Start
 
-You only need **Node.js 18+** and **Git**. Everything else is installed automatically.
+### Prerequisites
+
+- **Python 3.12+** (required), **Git**
+- Optional: **UV** (recommended — manages an isolated Python + deps); pip works too.
+
+### Run from a clone (3 steps)
 
 ```bash
-npx @1mancompany/onemancompany
+git clone https://github.com/asf9sf/OneManCompany.git
+cd OneManCompany
+bash start.sh                       # UV: installs Python 3.12 + all dependencies
+# or: python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && python -m onemancompany.main
 ```
+Open `http://localhost:8000` (start.sh) or `http://localhost:8010` (direct python / Windows `start_omc.bat`).
+Windows: create `.venv` first, then double-click `start_omc.bat`.
+
+Dependency files: `pyproject.toml` (authoritative), `requirements.txt` (runtime), `requirements-dev.txt` (tests), `uv.lock` (UV lock).
+
+Note: upstream's `npx @1mancompany/onemancompany` fetches the **upstream** package and will not include this fork's changes. Clone this repo instead.
 
 <details>
-<summary><b>macOS</b></summary>
+<summary><b>Linux / macOS (UV installs everything)</b></summary>
 
 ```bash
-# Install Git (if not already installed)
-xcode-select --install
-
-# Launch (auto-installs UV + Python 3.12 + dependencies)
-npx @1mancompany/onemancompany
+git clone https://github.com/asf9sf/OneManCompany.git
+cd OneManCompany
+bash start.sh              # installs UV + Python 3.12 + deps, launches setup wizard on first run
 ```
+
+`start.sh` also accepts `bash start.sh init` (setup wizard only) and `bash start.sh --port 8080`.
 
 </details>
 
 <details>
 <summary><b>Windows</b></summary>
 
-```powershell
-# Install Git: https://git-scm.com/download/win
-# Install Node.js: https://nodejs.org/
-
-# Launch (auto-installs UV + Python 3.12 + dependencies)
-npx @1mancompany/onemancompany
-```
-
-</details>
-
-<details>
-<summary><b>Linux (Ubuntu/Debian)</b></summary>
-
-```bash
-# Install prerequisites
-sudo apt update && sudo apt install -y git nodejs npm
-
-# Launch (auto-installs UV + Python 3.12 + dependencies)
-npx @1mancompany/onemancompany
-```
-
-</details>
-
-First run automatically:
-
-1. Installs **UV** (fast Python package manager)
-2. Installs **Python 3.12** via UV (isolated, no system changes)
-3. Clones the repository
-4. Creates venv and installs dependencies
-5. Launches the setup process
-
-Then open `http://localhost:8000`. Congratulations, you're a CEO now.
-
-### Execution Modes
-
-Founding employees (EA, HR, COO, CSO) support three execution modes, switchable in settings:
-
-| Mode | Description | Requirements |
-| --- | --- | --- |
-| **Company Hosted Agent** | OMC's built-in agent, calls LLMs via OpenRouter | OpenRouter API Key (configured in setup process) |
-| **Claude Code** | More capable, lower token cost | Install [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) + [Claude Pro/Max subscription](https://claude.ai) |
-| **OpenClaw** *(Experimental)* | Open-source alternative, multiple LLM backends | Install [OpenClaw CLI](https://github.com/openclaw/openclaw) + compatible LLM API Key |
-
-Defaults to Company Hosted Agent — no extra subscription needed to get started. See [Execution Modes docs](https://asf9sf.github.io/OneManCompany/docs/guide/execution-modes/) for details.
-
-### Manage Your Service
-
-```bash
-# Restart / auto-update
-npx @1mancompany/onemancompany
-
-# Debug mode (foreground with logs, Ctrl+C to stop)
-npx @1mancompany/onemancompany --debug
-
-# Stop background service
-npx @1mancompany/onemancompany stop
-
-# Re-run setup process
-npx @1mancompany/onemancompany init
-
-# Custom port
-npx @1mancompany/onemancompany --port 8080
-
-# Uninstall (stops service + deletes all generated files)
-# This will remove everything. To preserve your business data,
-# back up .onemancompany/company/business/ before uninstalling.
-npx --yes @1mancompany/onemancompany@latest uninstall
-```
-
-### Manual Install (Dev Mode)
-
-```bash
-# 1. Clone
+```bat
 git clone https://github.com/asf9sf/OneManCompany.git
 cd OneManCompany
-
-# 2. Start (auto-installs UV + Python if needed)
-bash start.sh
-
-# 3. Open browser
-open http://localhost:8000
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python -m onemancompany.main
 ```
+
+Or double-click `start_omc.bat` after creating `.venv`. It listens on `0.0.0.0:8010` so a phone on the same WiFi can open the `/m` panel.
+
+</details>
+
+### Restart / reconfigure
+
+```bash
+cd OneManCompany
+bash start.sh                            # normal start
+bash start.sh init                       # re-run setup wizard
+HOST=127.0.0.1 PORT=8080 bash start.sh   # custom bind address / port
+```
+
+### Uninstall
+
+This fork has no uninstall command. Delete the directory; all runtime data lives in `.onemancompany/` — back it up first if needed.
 
 ### Configuration Files
 

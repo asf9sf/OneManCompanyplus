@@ -26,7 +26,7 @@ to authenticated
 using (
   bucket_id = 'community-assets'
   and name = 'wechat-group.png'
-  and auth.jwt() ->> 'email' = 'yuzxfred@gmail.com'
+  and auth.jwt() ->> 'email' = 'admin@example.com'
 );
 
 drop policy if exists "Community QR admin can upload object" on storage.objects;
@@ -36,7 +36,7 @@ to authenticated
 with check (
   bucket_id = 'community-assets'
   and name = 'wechat-group.png'
-  and auth.jwt() ->> 'email' = 'yuzxfred@gmail.com'
+  and auth.jwt() ->> 'email' = 'admin@example.com'
 );
 
 drop policy if exists "Community QR admin can replace object" on storage.objects;
@@ -46,10 +46,10 @@ to authenticated
 using (
   bucket_id = 'community-assets'
   and name = 'wechat-group.png'
-  and auth.jwt() ->> 'email' = 'yuzxfred@gmail.com'
+  and auth.jwt() ->> 'email' = 'admin@example.com'
 )
 with check (
   bucket_id = 'community-assets'
   and name = 'wechat-group.png'
-  and auth.jwt() ->> 'email' = 'yuzxfred@gmail.com'
+  and auth.jwt() ->> 'email' = 'admin@example.com'
 );

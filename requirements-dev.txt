@@ -1,0 +1,10 @@
+# Development / test dependencies (runtime deps are in requirements.txt)
+# Install both:  pip install -r requirements.txt -r requirements-dev.txt
+# Or editable:   pip install -e ".[dev]"
+
+opensandbox>=0.1
+opensandbox-code-interpreter>=0.1
+pytest>=8
+pytest-asyncio>=0.24
+pytest-timeout>=2.3
+python-semantic-release>=9

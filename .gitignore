@@ -286,3 +286,6 @@ shots/
 *.log
 
 .git-credentials
+
+# Generated mkdocs site (rebuilt by CI from mkdocs-docs/)
+docs/docs/

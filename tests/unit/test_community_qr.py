@@ -4,10 +4,10 @@ import tomllib
 
 ROOT = Path(__file__).parents[2]
 JOIN_DIR = ROOT / "docs" / "join"
-PROJECT_REF = "ylxbdvgwmiakbovjdfsq"
+PROJECT_REF = "YOUR_SUPABASE_PROJECT"
 BUCKET = "community-assets"
 OBJECT_NAME = "wechat-group.png"
-ADMIN_EMAIL = "yuzxfred@gmail.com"
+ADMIN_EMAIL = "admin@example.com"
 
 
 def test_public_page_loads_the_single_supabase_qr_object() -> None:
@@ -62,5 +62,5 @@ def test_admin_only_project_disables_public_signups() -> None:
 def test_maintenance_docs_use_the_complete_pages_admin_url() -> None:
     docs = (JOIN_DIR / "README.md").read_text(encoding="utf-8")
 
-    assert "https://1mancompany.github.io/OneManCompany/join/admin/" in docs
+    assert "https://<your-username>.github.io/<your-repo>/join/admin/" in docs
     assert "open `/join/admin/`" not in docs

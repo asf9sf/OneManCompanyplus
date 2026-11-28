@@ -1,7 +1,7 @@
 site_name: OneManCompany Docs
-site_url: https://1mancompany.github.io/OneManCompany/docs/
+site_url: https://asf9sf.github.io/OneManCompany/docs/
 site_description: Documentation for OneManCompany — The Agent Operating System for One-Person Companies
-repo_url: https://github.com/1mancompany/OneManCompany
+repo_url: https://github.com/asf9sf/OneManCompany
 repo_name: OneManCompany
 
 docs_dir: mkdocs-docs
@@ -95,6 +95,6 @@ nav:
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/1mancompany/OneManCompany
-  homepage: https://1mancompany.github.io/OneManCompany/
+      link: https://github.com/asf9sf/OneManCompany
+  homepage: https://asf9sf.github.io/OneManCompany/
   generator: false

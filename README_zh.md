@@ -330,7 +330,53 @@ CEO（你，唯一能喝咖啡的人）
 
 ### 前置要求
 
-只需要 **Node.js 16+** 和 **Git**。其他一切（UV、Python 3.12、依赖）都会自动安装。
+- **Python 3.12+**（必需）
+- **Git**
+- 可选：**UV**（推荐，自动管理隔离 Python 与依赖）；没有 UV 也能用 pip
+
+本机验证过的启动命令（仓库根目录执行）：
+```bash
+PYTHONPATH=src .venv/Scripts/python.exe -m onemancompany.main   # Windows
+PYTHONPATH=src .venv/bin/python -m onemancompany.main           # macOS / Linux
+```
+默认监听 `0.0.0.0:8010`（可用 `HOST` / `PORT` 环境变量覆盖）。
+
+### 3 步跑起来（clone 这个 fork）
+
+```bash
+# 1. 克隆
+git clone https://github.com/asf9sf/OneManCompany.git
+cd OneManCompany
+
+# 2a. 用 UV（推荐，自动装 Python 3.12 + 全部依赖）
+bash start.sh
+
+# 2b. 或者用 pip（已有 Python 3.12 时）
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m onemancompany.main
+
+# 3. 浏览器打开
+#   http://localhost:8000   （bash start.sh 路径）
+#   http://localhost:8010   （python -m 直接启动 / Windows start_omc.bat）
+```
+
+Windows 用户还可以双击 `start_omc.bat`，但需先按 2b 建好 `.venv`（脚本会给出提示）。
+首次进入页面：右上角齿轮 → API Connections → Custom Provider 填 Base URL / API Key / Model 保存即可用。
+手机同 WiFi 打开启动横幅里打印的 `/m` 地址，首次需输入 8 位访问口令。
+
+> 上游官方的 `npx @1mancompany/onemancompany` 会拉取**上游**包，不包含本 fork 的改动；
+> 想用这里的功能请从 `git clone` 开始。
+
+依赖文件：
+
+| 文件 | 用途 |
+| --- | --- |
+| `pyproject.toml` | 权威依赖定义 + 命令行入口（`pip install -e .`） |
+| `requirements.txt` | 运行时依赖，方便 `pip install -r` |
+| `requirements-dev.txt` | 测试/开发依赖 |
+| `uv.lock` | UV 精确锁文件（`start.sh` 用） |
 
 ### 执行模式
 
@@ -345,103 +391,45 @@ CEO（你，唯一能喝咖啡的人）
 默认使用 Company Hosted Agent，无需额外订阅即可开始。使用 Claude Code 或 OpenClaw 前需先安装对应 CLI，详见[执行模式文档](https://asf9sf.github.io/OneManCompany/docs/zh/guide/execution-modes/)。
 
 <details>
-<summary><b>macOS</b></summary>
+<summary><b>Linux / macOS (UV installs everything)</b></summary>
 
 ```bash
-# 安装 Git（如果还没有）
-xcode-select --install
-
-# 启动（自动安装 UV + Python 3.12 + 依赖）
-npx @1mancompany/onemancompany
+git clone https://github.com/asf9sf/OneManCompany.git
+cd OneManCompany
+bash start.sh              # installs UV + Python 3.12 + deps, launches setup wizard on first run
 ```
+
+`start.sh` also accepts `bash start.sh init` (setup wizard only) and `bash start.sh --port 8080`.
 
 </details>
 
 <details>
 <summary><b>Windows</b></summary>
 
-```powershell
-# 安装 Git: https://git-scm.com/download/win
-# 安装 Node.js: https://nodejs.org/
-
-# 启动（自动安装 UV + Python 3.12 + 依赖）
-npx @1mancompany/onemancompany
-```
-
-</details>
-
-<details>
-<summary><b>Linux (Ubuntu/Debian)</b></summary>
-
-```bash
-# 安装前置依赖
-sudo apt update && sudo apt install -y git nodejs npm
-
-# 启动（自动安装 UV + Python 3.12 + 依赖）
-npx @1mancompany/onemancompany
-```
-
-</details>
-
-首次运行自动完成：
-
-1. 安装 **UV**（高速 Python 包管理器）
-2. 通过 UV 安装 **Python 3.12**（隔离环境，不影响系统）
-3. 克隆仓库
-4. 创建虚拟环境并安装依赖
-5. 启动配置流程
-
-完成后打开 `http://localhost:8000`，恭喜你成为 CEO。
-
-### 再次启动
-
-```bash
-# 方式 1：再跑 npx（有新版本会自动更新）
-npx @1mancompany/onemancompany
-
-# 方式 2：直接进目录启动
-cd OneManCompany
-bash start.sh
-```
-
-### 手动安装
-
-```bash
-# 1. 克隆
+```bat
 git clone https://github.com/asf9sf/OneManCompany.git
 cd OneManCompany
-
-# 2. 启动（自动安装 UV + Python，首次运行进入配置流程）
-bash start.sh
-
-# 3. 打开浏览器
-open http://localhost:8000    # macOS
-# xdg-open http://localhost:8000  # Linux
-# start http://localhost:8000     # Windows
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python -m onemancompany.main
 ```
 
-### 重启 / 重新配置
+Or double-click `start_omc.bat` after creating `.venv`. It listens on `0.0.0.0:8010` so a phone on the same WiFi can open the `/m` panel.
+
+</details>
+
+### Restart / reconfigure
 
 ```bash
-# 重启服务器
-npx @1mancompany/onemancompany
-
-# 指定端口
-npx @1mancompany/onemancompany --port 8080
-
-# 重新运行配置流程
-npx @1mancompany/onemancompany init
+cd OneManCompany
+bash start.sh                            # normal start
+bash start.sh init                       # re-run setup wizard
+HOST=127.0.0.1 PORT=8080 bash start.sh   # custom bind address / port
 ```
 
-如果通过 npx 启动且服务正在运行，再次执行 `npx @1mancompany/onemancompany` 会提示是否停止当前服务并重新配置。选 y 将停服 → 重跑配置流程 → 重新启动。
+### Uninstall
 
-### 卸载
-
-```bash
-npx --yes @1mancompany/onemancompany@latest uninstall
-```
-
-卸载会删除所有生成的文件。如需保留业务数据，请在卸载前将 `.onemancompany/company/business/` 导出备份。
+This fork has no uninstall command. Delete the directory; all runtime data lives in `.onemancompany/` — back it up first if needed.
 
 ### 配置文件
 
