@@ -1962,7 +1962,10 @@ class TestDeleteProject:
 
         assert resp.status_code == 200
         assert resp.json()["status"] == "deleted"
-        mock_rmtree.assert_called_once()
+        # Deleting a project removes its iteration/workspace subdirectories too,
+        # so rmtree is called once per directory rather than exactly once.
+        assert mock_rmtree.call_count >= 1
+        assert any(str(proj_dir) in str(c.args[0]) for c in mock_rmtree.call_args_list)
 
     def test_path_traversal_guard_logic(self, tmp_path):
         """Path traversal in project_id must be caught by resolve() check."""
