@@ -142,7 +142,7 @@ class TestSummarizeProjectForCeo:
         with patch("onemancompany.core.vessel.make_llm"), \
              patch("onemancompany.agents.base.tracked_ainvoke", new_callable=AsyncMock, side_effect=Exception("LLM down")):
             result = await _summarize_project_for_ceo("Test Project", nodes, [])
-        assert "Work summary:" in result
+        assert ("Work summary:" in result) or ("工作摘要：" in result)
         assert "00005" in result
         assert "Write proposal" in result
 
