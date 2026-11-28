@@ -456,7 +456,8 @@ class TestProbeChatEdgeCases:
         mock_client.chat.completions.create = AsyncMock(side_effect=asyncio.CancelledError())
         with patch("onemancompany.core.auth_verify._make_openai_client", return_value=mock_client):
             with pytest.raises(asyncio.CancelledError):
-                await probe_chat("test", "sk-test", "model")
+                await probe_chat("test", "sk-test", "model",
+                                 base_url="https://api.example.com/v1")
 
     async def test_long_error_truncated(self):
         from onemancompany.core.auth_verify import probe_chat
