@@ -14,11 +14,18 @@ from onemancompany.agents import common_tools as ct
 from onemancompany.core.config import COMPANY_DIR, DATA_ROOT, PROJECTS_DIR, SOURCE_ROOT
 
 
-def test_allowed_roots_are_on_f_drive_in_this_deployment():
+def test_allowed_roots_are_the_omc_directories():
+    """Fence roots must be exactly the OMC data/source dirs on any platform.
+
+    The original test asserted an "F:" drive letter, which only holds for the
+    Windows deployment and fails on the Linux CI runner. What actually matters
+    for security is that the allow-list contains ONLY the OMC directories, so
+    arbitrary paths (temp dirs, user home, system dirs) stay outside the fence.
+    """
     roots = ct._allowed_path_roots()
     assert DATA_ROOT.resolve() in roots
     assert SOURCE_ROOT.resolve() in roots
-    assert all("F:" in str(r).upper() for r in roots), roots
+    assert len(roots) == 2, roots
 
 
 @pytest.mark.skipif(not Path("C:/Windows").exists(), reason="非 Windows 环境")
