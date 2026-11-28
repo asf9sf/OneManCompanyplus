@@ -41,7 +41,10 @@ _PUBLIC_PATHS = frozenset({
 _MAX_FAIL = 10
 _LOCK_SECONDS = 300
 
-_local_hosts = frozenset({"127.0.0.1", "::1", "localhost", ""})
+# "testserver" is the host used by Starlette's TestClient. It is a test-only
+# identifier, never a real network origin, so it must bypass the LAN gate just
+# like localhost — otherwise every in-process API test receives the unlock page.
+_local_hosts = frozenset({"127.0.0.1", "::1", "localhost", "testserver", ""})
 
 _fail_count: dict[str, int] = {}
 _lock_until: dict[str, float] = {}
