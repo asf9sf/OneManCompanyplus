@@ -1,0 +1,5 @@
+# [PATCH] 安装时补写：声明本包带的工具目录名
+custom_tools:
+  - compile_latex
+  - fetch_latex_template
+  - render_docx

@@ -1,0 +1,6 @@
+id: aigraph_generate_ideas
+name: aigraph_generate_ideas
+description: aigraph_generate_ideas (from talent literature-researcher)
+type: langchain_module
+added_by: talent:literature-researcher
+source_talent: literature-researcher

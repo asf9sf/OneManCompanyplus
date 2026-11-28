@@ -1,0 +1,6 @@
+id: aigraph_pipeline_run
+name: aigraph_pipeline_run
+description: aigraph_pipeline_run (from talent literature-researcher)
+type: langchain_module
+added_by: talent:literature-researcher
+source_talent: literature-researcher

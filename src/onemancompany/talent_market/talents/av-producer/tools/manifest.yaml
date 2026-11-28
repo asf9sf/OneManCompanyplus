@@ -1,0 +1,7 @@
+# [PATCH] 安装时补写：声明本包带的工具目录名
+custom_tools:
+  - bgm-generator
+  - image-generator
+  - tts-generator
+  - video-clip-generator
+  - video-composer

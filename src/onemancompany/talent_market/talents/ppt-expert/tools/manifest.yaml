@@ -1,0 +1,3 @@
+builtin_tools:
+  - bash
+custom_tools: []

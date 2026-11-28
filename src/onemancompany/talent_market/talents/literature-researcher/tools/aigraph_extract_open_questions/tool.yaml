@@ -1,0 +1,6 @@
+id: aigraph_extract_open_questions
+name: aigraph_extract_open_questions
+description: aigraph_extract_open_questions (from talent literature-researcher)
+type: langchain_module
+added_by: talent:literature-researcher
+source_talent: literature-researcher

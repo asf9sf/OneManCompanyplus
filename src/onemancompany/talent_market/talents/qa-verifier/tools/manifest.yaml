@@ -1,0 +1,7 @@
+builtin_tools:
+  - read
+  - ls
+  - bash
+  - glob_files
+  - grep_search
+custom_tools: []

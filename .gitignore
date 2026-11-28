@@ -259,7 +259,7 @@ workspace/
 img/local/*
 .agents/
 skills-lock.json
-skills/
+/skills/
 
 # Internal dev docs (local only, not in release)
 docs/superpowers/
@@ -281,6 +281,8 @@ market_probe/
 _cache/
 dl/
 shots/
-tools/
+/tools/
 .lan_token
 *.log
+
+.git-credentials

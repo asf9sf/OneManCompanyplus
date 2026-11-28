@@ -1,0 +1,6 @@
+id: image-generator
+name: image-generator
+description: image-generator (from talent av-producer)
+type: langchain_module
+added_by: talent:av-producer
+source_talent: av-producer

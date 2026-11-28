@@ -1,0 +1,6 @@
+id: aigraph_corpus_build
+name: aigraph_corpus_build
+description: aigraph_corpus_build (from talent literature-researcher)
+type: langchain_module
+added_by: talent:literature-researcher
+source_talent: literature-researcher

@@ -1,0 +1,6 @@
+id: aigraph_extract_claims
+name: aigraph_extract_claims
+description: aigraph_extract_claims (from talent literature-researcher)
+type: langchain_module
+added_by: talent:literature-researcher
+source_talent: literature-researcher

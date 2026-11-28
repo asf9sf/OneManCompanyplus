@@ -1,0 +1,6 @@
+id: aigraph_get_idea_report
+name: aigraph_get_idea_report
+description: aigraph_get_idea_report (from talent literature-researcher)
+type: langchain_module
+added_by: talent:literature-researcher
+source_talent: literature-researcher

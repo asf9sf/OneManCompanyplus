@@ -1,0 +1,6 @@
+id: video-composer
+name: video-composer
+description: video-composer (from talent av-producer)
+type: langchain_module
+added_by: talent:av-producer
+source_talent: av-producer

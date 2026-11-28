@@ -1,0 +1,6 @@
+id: aigraph_corpus_status
+name: aigraph_corpus_status
+description: aigraph_corpus_status (from talent literature-researcher)
+type: langchain_module
+added_by: talent:literature-researcher
+source_talent: literature-researcher
