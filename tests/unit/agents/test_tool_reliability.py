@@ -40,7 +40,8 @@ class TestNextStepHints:
         from onemancompany.agents.common_tools import write
         target = tmp_path / "test.md"
 
-        with patch("onemancompany.agents.common_tools._resolve_employee_path", return_value=target):
+        with patch("onemancompany.agents.common_tools._resolve_employee_path", return_value=target), \
+             patch("onemancompany.agents.common_tools._resolve_writable_path", return_value=target):
             result = await write.coroutine(file_path=str(target), content="hello", employee_id="00010")
         assert result["status"] == "ok"
         assert "next_step" in result
