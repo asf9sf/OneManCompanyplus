@@ -5,8 +5,15 @@ from unittest.mock import patch, MagicMock
 
 @pytest.fixture
 def client():
+    from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from onemancompany.main import app
+    from onemancompany.api.routes import router
+
+    # Use a minimal app with just the API router, like the other API tests.
+    # Importing onemancompany.main would pull in the LAN token middleware and
+    # StaticFiles mounts, which turn in-process test requests into HTML pages.
+    app = FastAPI()
+    app.include_router(router)
     return TestClient(app, raise_server_exceptions=False)
 
 
