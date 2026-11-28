@@ -43,7 +43,10 @@ class TestProbeChat:
         mock_client.messages.create = AsyncMock(return_value=mock_response)
 
         with patch("onemancompany.core.auth_verify._make_anthropic_client", return_value=mock_client):
-            ok, error = await probe_chat("anthropic", "sk-ant-test", "claude-3-haiku-20240307")
+            ok, error = await probe_chat(
+                "anthropic", "sk-ant-test", "claude-3-haiku-20240307",
+                base_url="https://api.anthropic.com/v1",
+            )
 
         assert ok is True
         assert error == ""
