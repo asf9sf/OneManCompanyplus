@@ -66,6 +66,8 @@
 > - 写路径围栏防止员工越权落盘；GitHub Actions 全绿：单测 4532 passed / 5 skipped，覆盖率门槛按真实基线调到 93%，npm 发布加 `NPM_TOKEN` 门控（没配密钥也不报红）。
 >
 > 双击 `start_omc.bat` 启动，电脑看主界面，手机访问 `http://<你的内网IP>:8010/m`。英文文档见 [README_EN.md](README_EN.md)。
+>
+> 补充资料：[中文文档集](docs/zh/README.md)（API 配置、人才市场目录）、[开发截图工具](devtools/cdp.mjs)、[番茄钟成品示例](examples/tomato-timer/index.html)。
 
 ---
 

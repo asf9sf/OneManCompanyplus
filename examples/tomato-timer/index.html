@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>番茄钟 · Pomodoro</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --card: #161b22;
+    --card-2: #1c2230;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --focus: #ff6b6b;
+    --rest: #4ecdc4;
+    --accent: #ff6b6b;
+    --border: #2a3240;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 24px;
+    background: radial-gradient(circle at 50% 0%, #1b2230 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    transition: background-color 0.18s ease;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 页面闪烁：JS 通过切换该类实现背景色脉冲 */
+  body.flash {
+    background-color: #4a1d1d;
+    background-image: none;
+  }
+
+  .app {
+    width: 100%;
+    max-width: 560px;
+    padding: 40px 32px 32px;
+    background: linear-gradient(160deg, var(--card-2) 0%, var(--card) 100%);
+    border: 1px solid var(--border);
+    border-radius: 28px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55),
+                inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    text-align: center;
+  }
+
+  .brand {
+    font-size: 0.82rem;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 22px;
+  }
+
+  /* 阶段标签 */
+  .phase {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    border-radius: 999px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    background: rgba(255, 107, 107, 0.12);
+    color: var(--focus);
+    border: 1px solid rgba(255, 107, 107, 0.35);
+    transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+  }
+
+  .phase .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .phase.rest {
+    background: rgba(78, 205, 196, 0.12);
+    color: var(--rest);
+    border-color: rgba(78, 205, 196, 0.35);
+  }
+
+  /* 大号等宽时间 */
+  .time {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo,
+                 "Courier New", monospace;
+    font-size: clamp(4rem, 18vw, 8rem);
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: 0.02em;
+    margin: 26px 0 8px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    text-shadow: 0 0 40px rgba(255, 107, 107, 0.18);
+    transition: color 0.25s ease, text-shadow 0.25s ease;
+  }
+
+  .time.rest {
+    color: var(--rest);
+    text-shadow: 0 0 40px rgba(78, 205, 196, 0.18);
+  }
+
+  .hint {
+    font-size: 0.85rem;
+    color: var(--muted);
+    min-height: 1.2em;
+    margin-bottom: 30px;
+  }
+
+  /* 按钮组 */
+  .controls {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  button {
+    flex: 1 1 0;
+    min-width: 110px;
+    padding: 15px 18px;
+    font-size: 1rem;
+    font-weight: 600;
+    font-family: inherit;
+    color: var(--text);
+    background: #222a38;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    cursor: pointer;
+    transition: transform 0.12s ease, background 0.18s ease,
+                border-color 0.18s ease, box-shadow 0.18s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:hover:not(:disabled) {
+    background: #2b3546;
+    border-color: #3d4a5e;
+  }
+
+  button:active:not(:disabled) {
+    transform: translateY(1px) scale(0.99);
+  }
+
+  button:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+
+  #btnStart {
+    background: linear-gradient(160deg, #ff7b7b, #e05252);
+    border-color: transparent;
+    color: #1a1010;
+    box-shadow: 0 8px 24px rgba(255, 107, 107, 0.28);
+  }
+
+  #btnStart:hover:not(:disabled) {
+    background: linear-gradient(160deg, #ff8e8e, #e85c5c);
+  }
+
+  #btnStart.running {
+    background: linear-gradient(160deg, #4ecdc4, #2fa79f);
+    box-shadow: 0 8px 24px rgba(78, 205, 196, 0.26);
+  }
+
+  .footer {
+    margin-top: 26px;
+    font-size: 0.75rem;
+    color: #5a6472;
+    letter-spacing: 0.06em;
+  }
+
+  @media (max-width: 420px) {
+    .app { padding: 28px 20px 24px; border-radius: 22px; }
+    button { min-width: 90px; font-size: 0.92rem; padding: 13px 12px; }
+  }
+</style>
+</head>
+<body>
+
+  <main class="app">
+    <div class="brand">Pomodoro Timer</div>
+
+    <div class="phase" id="phaseLabel">
+      <span class="dot"></span>
+      <span id="phaseText">专注</span>
+    </div>
+
+    <div class="time" id="timeDisplay">25:00</div>
+
+    <div class="hint" id="hint">点击「开始」进入 25 分钟专注</div>
+
+    <div class="controls">
+      <button id="btnStart" type="button">开始</button>
+      <button id="btnPause" type="button" disabled>暂停</button>
+      <button id="btnReset" type="button">重置</button>
+    </div>
+
+    <div class="footer">专注 25 分钟 · 休息 5 分钟 · 自动循环</div>
+  </main>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ===== 常量配置 ===== */
+  var FOCUS_MS = 25 * 60 * 1000;   // 专注 25 分钟
+  var REST_MS  = 5  * 60 * 1000;   // 休息 5 分钟
+  var TICK_MS  = 200;              // 每 200ms 刷新一次
+
+  /* ===== DOM 引用 ===== */
+  var timeDisplay = document.getElementById('timeDisplay');
+  var phaseLabel  = document.getElementById('phaseLabel');
+  var phaseText   = document.getElementById('phaseText');
+  var hint        = document.getElementById('hint');
+  var btnStart    = document.getElementById('btnStart');
+  var btnPause    = document.getElementById('btnPause');
+  var btnReset    = document.getElementById('btnReset');
+
+  /* ===== 状态 ===== */
+  var phase        = 'focus';   // 'focus' | 'rest'
+  var running      = false;     // 是否正在倒计时
+  var endTimestamp = 0;         // 本阶段结束的真实时间戳（Date.now() 基准）
+  var remainingMs  = FOCUS_MS;  // 暂停时冻结的剩余毫秒
+  var timerId      = null;      // setInterval 句柄
+  var audioCtx     = null;      // 懒加载的 AudioContext
+  var flashTimer   = null;      // 闪烁定时器句柄
+
+  /* ===== 工具函数 ===== */
+
+  // 毫秒 -> MM:SS
+  function formatTime(ms) {
+    var total = Math.ceil(ms / 1000);          // 向上取整，避免最后一秒提前显示 00:00
+    if (total < 0) { total = 0; }
+    var m = Math.floor(total / 60);
+    var s = total % 60;
+    return (m < 10 ? '0' + m : String(m)) + ':' + (s < 10 ? '0' + s : String(s));
+  }
+
+  function phaseDuration(p) {
+    return p === 'focus' ? FOCUS_MS : REST_MS;
+  }
+
+  // 刷新界面（时间、阶段标签、按钮状态）
+  function render() {
+    var ms = running ? Math.max(0, endTimestamp - Date.now()) : remainingMs;
+    timeDisplay.textContent = formatTime(ms);
+
+    var isFocus = (phase === 'focus');
+    phaseText.textContent = isFocus ? '专注' : '休息';
+    phaseLabel.classList.toggle('rest', !isFocus);
+    timeDisplay.classList.toggle('rest', !isFocus);
+
+    if (running) {
+      btnStart.textContent = '运行中';
+      btnStart.disabled = true;
+      btnStart.classList.add('running');
+      btnPause.disabled = false;
+    } else {
+      btnStart.textContent = (remainingMs < phaseDuration(phase)) ? '继续' : '开始';
+      btnStart.disabled = false;
+      btnStart.classList.remove('running');
+      btnPause.disabled = true;
+    }
+  }
+
+  /* ===== 提示音：Web Audio API 合成，无任何外部音频文件 ===== */
+
+  // 用户首次点击「开始」时创建并 resume，规避浏览器自动播放策略
+  function ensureAudio() {
+    if (!audioCtx) {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) { return null; }
+      try {
+        audioCtx = new Ctx();
+      } catch (e) {
+        audioCtx = null;
+        return null;
+      }
+    }
+    if (audioCtx.state === 'suspended' && audioCtx.resume) {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  // 合成单声「哔」
+  function playBeep(freq, startAt, duration) {
+    if (!audioCtx) { return; }
+    var osc = audioCtx.createOscillator();
+    var gain = audioCtx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, startAt);
+
+    // 简单的包络，避免爆音
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.exponentialRampToValueAtTime(0.32, startAt + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    osc.start(startAt);
+    osc.stop(startAt + duration + 0.02);
+  }
+
+  // 交替双音 880Hz / 1320Hz，响 3 声
+  function playChime() {
+    var ctx = ensureAudio();
+    if (!ctx) { return; }
+    var now = ctx.currentTime;
+    var step = 0.26;
+    playBeep(880,  now + step * 0, 0.22);
+    playBeep(1320, now + step * 1, 0.22);
+    playBeep(880,  now + step * 2, 0.22);
+    playBeep(1320, now + step * 3, 0.30);
+  }
+
+  /* ===== 页面闪烁：CSS 类切换 + JS 定时器 ===== */
+
+  function flashPage() {
+    if (flashTimer) { clearTimeout(flashTimer); flashTimer = null; }
+    var count = 0;
+    var MAX = 8;   // 8 次切换 = 4 个完整亮灭脉冲
+
+    function toggle() {
+      document.body.classList.toggle('flash');
+      count++;
+      if (count < MAX) {
+        flashTimer = setTimeout(toggle, 160);
+      } else {
+        document.body.classList.remove('flash');
+        flashTimer = null;
+      }
+    }
+    toggle();
+  }
+
+  /* ===== 计时核心：基于 Date.now() 真实时间戳 ===== */
+
+  function tick() {
+    var remaining = Math.max(0, endTimestamp - Date.now());
+    timeDisplay.textContent = formatTime(remaining);
+
+    if (remaining <= 0) {
+      handlePhaseEnd();
+    }
+  }
+
+  function startTicking() {
+    if (timerId) { clearInterval(timerId); }
+    timerId = setInterval(tick, TICK_MS);
+  }
+
+  function stopTicking() {
+    if (timerId) {
+      clearInterval(timerId);
+      timerId = null;
+    }
+  }
+
+  // 进入某个阶段：记录 endTimestamp = Date.now() + 阶段毫秒数
+  function enterPhase(p, autoStart) {
+    phase = p;
+    remainingMs = phaseDuration(p);
+    endTimestamp = Date.now() + remainingMs;
+
+    if (autoStart) {
+      running = true;
+      startTicking();
+    } else {
+      running = false;
+      stopTicking();
+    }
+    render();
+  }
+
+  // 阶段结束：响铃 + 闪烁 + 自动切换并继续倒计时
+  function handlePhaseEnd() {
+    stopTicking();
+    running = false;
+
+    playChime();
+    flashPage();
+
+    if (phase === 'focus') {
+      hint.textContent = '专注结束，开始 5 分钟休息';
+      enterPhase('rest', true);
+    } else {
+      hint.textContent = '休息结束，开始 25 分钟专注';
+      enterPhase('focus', true);
+    }
+  }
+
+  /* ===== 按钮事件 ===== */
+
+  // 开始 / 继续
+  btnStart.addEventListener('click', function () {
+    ensureAudio();               // 首次点击时创建并 resume AudioContext
+
+    if (running) { return; }
+
+    if (remainingMs <= 0) {
+      remainingMs = phaseDuration(phase);
+    }
+    // 从冻结点继续：endTimestamp = Date.now() + 剩余毫秒
+    endTimestamp = Date.now() + remainingMs;
+    running = true;
+    startTicking();
+    hint.textContent = (phase === 'focus') ? '专注进行中，保持节奏' : '休息中，放松一下';
+    render();
+  });
+
+  // 暂停：冻结剩余时间
+  btnPause.addEventListener('click', function () {
+    if (!running) { return; }
+    remainingMs = Math.max(0, endTimestamp - Date.now());
+    running = false;
+    stopTicking();
+    hint.textContent = '已暂停，点击「继续」恢复';
+    render();
+  });
+
+  // 重置：停止并回到 25:00 专注态
+  btnReset.addEventListener('click', function () {
+    stopTicking();
+    running = false;
+    if (flashTimer) { clearTimeout(flashTimer); flashTimer = null; }
+    document.body.classList.remove('flash');
+    phase = 'focus';
+    remainingMs = FOCUS_MS;
+    endTimestamp = 0;
+    hint.textContent = '点击「开始」进入 25 分钟专注';
+    render();
+  });
+
+  /* ===== 初始化 ===== */
+  enterPhase('focus', false);
+})();
+</script>
+</body>
+</html>
