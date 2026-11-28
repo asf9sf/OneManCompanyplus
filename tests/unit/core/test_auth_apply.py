@@ -17,7 +17,12 @@ class TestApplyApiKeyCompany:
 
         assert result["status"] == "applied"
         assert result["scope"] == "company"
-        mock_update_env.assert_called_once()
+        # Company-level apply persists key, provider and model together.
+        assert mock_update_env.call_count == 3
+        written = dict(c.args for c in mock_update_env.call_args_list)
+        assert written["DEEPSEEK_API_KEY"] == "sk-test-key"
+        assert written["DEFAULT_API_PROVIDER"] == "deepseek"
+        assert written["DEFAULT_LLM_MODEL"] == "deepseek-chat"
 
 
 class TestApplyApiKeyEmployee:
