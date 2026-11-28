@@ -6497,7 +6497,7 @@ class TestCleanupSingleHireFailure:
 
         mock_em.find_holding_task.assert_called_once()
         mock_em.resume_held_task.assert_called_once_with(
-            "00002", "node-123", "Hire failed: clone error"
+            "00002", "node-123", "招聘失败：clone error"
         )
 
 
