@@ -8,7 +8,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Every push to main → publish to "dev" dist-tag
+  # Every push to main -> publish to the "dev" dist-tag.
+  # When NPM_TOKEN is not configured (forks / private use), skip cleanly so CI stays green.
   publish-dev:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -20,7 +21,21 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
 
+      - name: Check npm token
+        id: token
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            echo "NPM_TOKEN configured, publish enabled."
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "NPM_TOKEN not configured - skipping npm publish (no error)."
+          fi
+
       - name: Sync version from pyproject.toml to package.json
+        if: steps.token.outputs.ok == 'true'
         run: |
           VERSION=$(grep '^version = ' pyproject.toml | head -1 | sed 's/version = "//;s/"//')
           echo "Extracted version: $VERSION"
@@ -29,12 +44,14 @@ jobs:
             pkg.version = '$VERSION';
             require('fs').writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
           "
-          echo "package.json version now: $(node -p 'require(\"./package.json\").version')"
+          NOWPkgVer=$(node -p "require('./package.json').version")
+          echo "package.json version now: $NOWPkgVer"
 
       - name: Check if version already published
         id: check
+        if: steps.token.outputs.ok == 'true'
         run: |
-          VERSION=$(node -p 'require("./package.json").version')
+          VERSION=$(node -p "require('./package.json').version")
           if npm view "@1mancompany/onemancompany@$VERSION" version 2>/dev/null; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "Version $VERSION already published, skipping."
@@ -46,12 +63,12 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish to npm (dev tag)
-        if: steps.check.outputs.skip != 'true'
+        if: steps.token.outputs.ok == 'true' && steps.check.outputs.skip != 'true'
         run: npm publish --access public --tag dev
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-  # GitHub Release → promote to "latest" dist-tag
+  # GitHub Release -> promote to the "latest" dist-tag (also gated on token).
   promote-latest:
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
@@ -63,15 +80,30 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
 
+      - name: Check npm token
+        id: token
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            echo "NPM_TOKEN configured, publish enabled."
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "NPM_TOKEN not configured - skipping npm publish (no error)."
+          fi
+
       - name: Sync version from pyproject.toml to package.json
+        id: ver
+        if: steps.token.outputs.ok == 'true'
         run: |
           VERSION=$(grep '^version = ' pyproject.toml | head -1 | sed 's/version = "//;s/"//')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Promoting version: $VERSION"
-        id: ver
 
       - name: Check if version exists on npm
         id: check
+        if: steps.token.outputs.ok == 'true'
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
           if npm view "@1mancompany/onemancompany@$VERSION" version 2>/dev/null; then
@@ -83,7 +115,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Promote dev to latest
-        if: steps.check.outputs.exists == 'true'
+        if: steps.token.outputs.ok == 'true' && steps.check.outputs.exists == 'true'
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
           npm dist-tag add "@1mancompany/onemancompany@$VERSION" latest
@@ -92,7 +124,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish as latest (if not yet on npm)
-        if: steps.check.outputs.exists != 'true'
+        if: steps.token.outputs.ok == 'true' && steps.check.outputs.exists != 'true'
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
           node -e "
