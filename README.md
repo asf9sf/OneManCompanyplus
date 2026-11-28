@@ -4,16 +4,29 @@
 
 ---
 
+> ## 📌 This fork — what's changed (2026-11-28)
+>
+> Personal, de-identified copy of [1mancompany/OneManCompany](https://github.com/1mancompany/OneManCompany). All upstream features are kept; the following were added:
+>
+> - **📱 Mobile dashboard at `/m`** — check company/task status from your phone over LAN, gated by an 8-digit access token (90-day cookie, rate-limited, WebSocket protected), with a self-generated QR code for one-scan access. Desktop UI unchanged (`HOST=0.0.0.0` in `start_omc.bat` so the phone can reach it).
+> - **⚠️ Accurate "holding" alerts** — stalled tasks are classified into `decide` / `done` / `stalled` instead of the misleading "nobody is executing", with one-tap actions (approve / abort / clear) right on the phone.
+> - **✅ Green CI** — unit-test coverage gate set to the real 93% baseline (4532 passed, 5 skipped), and `Publish npm package` gated on `NPM_TOKEN` so forks without the secret stay green.
+> - **🔒 Privacy scrubbed** — no personal paths, runtime data, credentials, or internal IPs in the published copy.
+>
+> Run `start_omc.bat`, then open `http://<your-lan-ip>:8010/m` on your phone. See [README_zh.md](README_zh.md) for the Chinese notes.
+
+---
+
 <h1 align="center">OneManCompany</h1>
 
 <p align="center"><b>The Agent Operating System for One Man Companies</b></p>
 
 <p align="center">
-  <a href="https://github.com/1mancompany/OneManCompany/actions/workflows/ci.yml"><img src="https://github.com/1mancompany/OneManCompany/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/asf9sf/OneManCompany/actions/workflows/ci.yml"><img src="https://github.com/asf9sf/OneManCompany/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://www.npmjs.com/package/@1mancompany/onemancompany"><img src="https://img.shields.io/npm/v/@1mancompany/onemancompany?color=cb3837&label=npm" alt="npm version" /></a>
-  <a href="https://github.com/1mancompany/OneManCompany/stargazers"><img src="https://img.shields.io/github/stars/1mancompany/OneManCompany?style=social" alt="GitHub stars" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/1mancompany/OneManCompany" alt="License" /></a>
-  <a href="https://github.com/1mancompany/OneManCompany/commits/main"><img src="https://img.shields.io/github/last-commit/1mancompany/OneManCompany" alt="Last commit" /></a>
+  <a href="https://github.com/asf9sf/OneManCompany/stargazers"><img src="https://img.shields.io/github/stars/asf9sf/OneManCompany?style=social" alt="GitHub stars" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/asf9sf/OneManCompany" alt="License" /></a>
+  <a href="https://github.com/asf9sf/OneManCompany/commits/main"><img src="https://img.shields.io/github/last-commit/asf9sf/OneManCompany" alt="Last commit" /></a>
   <a href="https://discord.gg/B6BfZ9tWa"><img src="https://img.shields.io/discord/1352123168498921472?color=5865F2&label=Discord&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://huggingface.co/papers/2604.22446"><img src="https://img.shields.io/badge/%F0%9F%A4%97-Paper-yellow" alt="HuggingFace Paper" /></a>
 </p>
@@ -23,7 +36,7 @@
 </p>
 
 <p align="center">
-  <a href="https://1mancompany.github.io/OneManCompany/">Homepage</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README_zh.md">中文文档</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://1mancompany.github.io/OneManCompany/docs/">Docs</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://one-man-company.com">Talent Market</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://github.com/1mancompany/OneManCompany/issues">Issues</a>
+  <a href="https://asf9sf.github.io/OneManCompany/">Homepage</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README_zh.md">中文文档</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://asf9sf.github.io/OneManCompany/docs/">Docs</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://one-man-company.com">Talent Market</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://github.com/asf9sf/OneManCompany/issues">Issues</a>
 </p>
 
 > Others use AI to write code. You use AI to run a company.
@@ -124,19 +137,19 @@ npx @1mancompany/onemancompany
 <table>
   <tr>
     <td align="center" width="50%">
-      <a href="https://1mancompany.github.io/OneManCompany/#demos">
-        <img src="https://github.com/1mancompany/OneManCompany/releases/download/demos/lets-make-a-game.gif" alt="Make me a game" width="100%">
+      <a href="https://asf9sf.github.io/OneManCompany/#demos">
+        <img src="https://github.com/asf9sf/OneManCompany/releases/download/demos/lets-make-a-game.gif" alt="Make me a game" width="100%">
       </a>
       <br><b>"Make me a game"</b>
       <br><i>CEO gives one sentence — the team builds a complete game autonomously.</i>
     </td>
     <td align="center" width="50%">
-      <i>More demos coming soon — <a href="https://github.com/1mancompany/OneManCompany/issues">request one</a></i>
+      <i>More demos coming soon — <a href="https://github.com/asf9sf/OneManCompany/issues">request one</a></i>
     </td>
   </tr>
 </table>
 
-<p align="center"><a href="https://1mancompany.github.io/OneManCompany/#demos">Watch all demos with full video on our website →</a></p>
+<p align="center"><a href="https://asf9sf.github.io/OneManCompany/#demos">Watch all demos with full video on our website →</a></p>
 
 ---
 
@@ -264,7 +277,7 @@ Founding employees (EA, HR, COO, CSO) support three execution modes, switchable 
 | **Claude Code** | More capable, lower token cost | Install [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) + [Claude Pro/Max subscription](https://claude.ai) |
 | **OpenClaw** *(Experimental)* | Open-source alternative, multiple LLM backends | Install [OpenClaw CLI](https://github.com/openclaw/openclaw) + compatible LLM API Key |
 
-Defaults to Company Hosted Agent — no extra subscription needed to get started. See [Execution Modes docs](https://1mancompany.github.io/OneManCompany/docs/guide/execution-modes/) for details.
+Defaults to Company Hosted Agent — no extra subscription needed to get started. See [Execution Modes docs](https://asf9sf.github.io/OneManCompany/docs/guide/execution-modes/) for details.
 
 ### Manage Your Service
 
@@ -294,7 +307,7 @@ npx --yes @1mancompany/onemancompany@latest uninstall
 
 ```bash
 # 1. Clone
-git clone https://github.com/1mancompany/OneManCompany.git
+git clone https://github.com/asf9sf/OneManCompany.git
 cd OneManCompany
 
 # 2. Start (auto-installs UV + Python if needed)
@@ -342,7 +355,7 @@ We faithfully modeled how Fortune 500 companies actually operate:
 - **1-on-1 coaching** — CEO guidance sessions that permanently shape employee behavior
 - **Hot reload & graceful restart** — zero-downtime deployments for AI companies
 
-Something missing? [Open an issue](https://github.com/1mancompany/OneManCompany/issues) or build it yourself — that's the beauty of open source.
+Something missing? [Open an issue](https://github.com/asf9sf/OneManCompany/issues) or build it yourself — that's the beauty of open source.
 
 ### Why We Deliver Product-Grade Output
 
@@ -398,22 +411,22 @@ You're not just using AI — you're leading a continuously growing, dynamically 
 
 Contributions welcome — we encourage vibe-coding. AI contributors please follow the [vibe-coding-guide](vibe-coding-guide.md).
 
-This is a living plan — [request a feature](https://github.com/1mancompany/OneManCompany/issues) or [contribute directly](https://github.com/1mancompany/OneManCompany/pulls).
+This is a living plan — [request a feature](https://github.com/asf9sf/OneManCompany/issues) or [contribute directly](https://github.com/asf9sf/OneManCompany/pulls).
 
 ---
 
 ## Documentation
 
-**[Full Documentation Site](https://1mancompany.github.io/OneManCompany/docs/)** — Feature guides, usage instructions, and technical reference.
+**[Full Documentation Site](https://asf9sf.github.io/OneManCompany/docs/)** — Feature guides, usage instructions, and technical reference.
 
 | Guide | Description |
 | --- | --- |
-| [Getting Started](https://1mancompany.github.io/OneManCompany/docs/guide/getting-started/) | First-time setup and your first task |
-| [Execution Modes](https://1mancompany.github.io/OneManCompany/docs/guide/execution-modes/) | Company Hosted Agent vs Claude Code |
-| [Task Management](https://1mancompany.github.io/OneManCompany/docs/guide/task-management/) | Create, delegate, review, and approve tasks |
-| [Hiring & Talent Market](https://1mancompany.github.io/OneManCompany/docs/guide/hiring/) | Find and hire AI employees |
-| [1-on-1 Coaching](https://1mancompany.github.io/OneManCompany/docs/guide/coaching/) | Shape employee behavior permanently |
-| [Performance Reviews](https://1mancompany.github.io/OneManCompany/docs/guide/performance/) | Evaluate, promote, or fire employees |
+| [Getting Started](https://asf9sf.github.io/OneManCompany/docs/guide/getting-started/) | First-time setup and your first task |
+| [Execution Modes](https://asf9sf.github.io/OneManCompany/docs/guide/execution-modes/) | Company Hosted Agent vs Claude Code |
+| [Task Management](https://asf9sf.github.io/OneManCompany/docs/guide/task-management/) | Create, delegate, review, and approve tasks |
+| [Hiring & Talent Market](https://asf9sf.github.io/OneManCompany/docs/guide/hiring/) | Find and hire AI employees |
+| [1-on-1 Coaching](https://asf9sf.github.io/OneManCompany/docs/guide/coaching/) | Shape employee behavior permanently |
+| [Performance Reviews](https://asf9sf.github.io/OneManCompany/docs/guide/performance/) | Evaluate, promote, or fire employees |
 
 | Technical Reference | Description |
 | --- | --- |
@@ -421,7 +434,7 @@ This is a living plan — [request a feature](https://github.com/1mancompany/One
 | [Vessel System](docs/vessel-system.md) | Vessel + Talent deep dive, Harness protocols |
 | [Task System](docs/task-system.md) | Task status state machine |
 | [Coding Guide](vibe-coding-guide.md) | Coding guidelines, testing rules, code style |
-| [Changelog](https://github.com/1mancompany/OneManCompany/releases) | Release history |
+| [Changelog](https://github.com/asf9sf/OneManCompany/releases) | Release history |
 
 ---
 
@@ -435,7 +448,7 @@ This is a living plan — [request a feature](https://github.com/1mancompany/One
 - **Report Issues** — Help us find and fix bugs
 
 <p align="center">
-  <a href="https://1mancompany.github.io/OneManCompany/join/"><img src="docs/join/entry-qr.png" alt="WeChat live QR — OMC community" width="200" /></a>
+  <a href="https://asf9sf.github.io/OneManCompany/join/"><img src="docs/join/entry-qr.png" alt="WeChat live QR — OMC community" width="200" /></a>
   <br />
   <sub>Scan to open the permanent OMC WeChat community entry</sub>
 </p>
@@ -444,15 +457,6 @@ See [vibe-coding-guide.md](vibe-coding-guide.md) for coding guidelines.
 
 ---
 
-## Star History
-
-<a href="https://www.star-history.com/?repos=1mancompany%2FOneManCompany&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=1mancompany/OneManCompany&type=date&theme=dark&legend=top-left&sealed_token=69KMopaLSYQ037wYSGySXTYgO0zP1H4aNs7vxntM0ADV4hFWqQ4TfmrJimV5xNQ6aVcIpluzrkCFCNOgu65laAWF42Nn8B_wBDZtwrk3rAWwo86zN_-Gqg" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=1mancompany/OneManCompany&type=date&legend=top-left&sealed_token=69KMopaLSYQ037wYSGySXTYgO0zP1H4aNs7vxntM0ADV4hFWqQ4TfmrJimV5xNQ6aVcIpluzrkCFCNOgu65laAWF42Nn8B_wBDZtwrk3rAWwo86zN_-Gqg" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=1mancompany/OneManCompany&type=date&legend=top-left&sealed_token=69KMopaLSYQ037wYSGySXTYgO0zP1H4aNs7vxntM0ADV4hFWqQ4TfmrJimV5xNQ6aVcIpluzrkCFCNOgu65laAWF42Nn8B_wBDZtwrk3rAWwo86zN_-Gqg" />
- </picture>
-</a>
 
 ---
 
@@ -465,7 +469,7 @@ If you use OneManCompany in your research or project, please cite it:
   title = {OneManCompany: The Agent Operating System for One-Person Companies},
   author = {Zhengxu Yu, Fu Yu, Zhiyuan He, Yuxuan Huang, Lee Ka Yiu, Meng Fang, Weilin Luo, Jun Wang},
   email = {yuzxfred@gmail.com},
-  url = {https://github.com/1mancompany/OneManCompany},
+  url = {https://github.com/asf9sf/OneManCompany},
   year = {2026},
   license = {Apache-2.0}
 }

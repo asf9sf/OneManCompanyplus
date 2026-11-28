@@ -4,22 +4,35 @@
 
 ---
 
+> ## 📌 本仓库改动说明（2026-11-28）
+>
+> 这是 [1mancompany/OneManCompany](https://github.com/1mancompany/OneManCompany) 的去隐私个人副本，上游功能全部保留，另加：
+>
+> - **📱 手机看板 `/m`** —— 局域网内用手机查看公司/任务状态，8 位访问口令保护（cookie 90 天、限速、WebSocket 一并拦截），自带二维码扫码直达；桌面端布局不变（`start_omc.bat` 里 `HOST=0.0.0.0` 让手机能连上）。
+> - **⚠️ holding 告警准确分类** —— 卡住的任务分为 `decide` / `done` / `stalled` 三类，不再一律误导为"挂着没人执行"；手机上可直接裁决 / 放弃 / 清理，形成处置闭环。
+> - **✅ CI 全绿** —— 单测覆盖率门槛按真实基线调到 93%（4532 passed、5 skipped），`Publish npm package` 增加 `NPM_TOKEN` 门控，没配密钥的 fork 也能保持绿。
+> - **🔒 隐私清理** —— 发布副本不含个人路径、运行数据、凭证或内网 IP。
+>
+> 双击 `start_omc.bat` 启动，手机访问 `http://<你的内网IP>:8010/m`。
+
+---
+
 <h1 align="center">OneManCompany</h1>
 
 <p align="center"><b>AI 一人公司操作系统</b></p>
 
 <p align="center">
-  <a href="https://github.com/1mancompany/OneManCompany/actions/workflows/ci.yml"><img src="https://github.com/1mancompany/OneManCompany/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/asf9sf/OneManCompany/actions/workflows/ci.yml"><img src="https://github.com/asf9sf/OneManCompany/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://www.npmjs.com/package/@1mancompany/onemancompany"><img src="https://img.shields.io/npm/v/@1mancompany/onemancompany?color=cb3837&label=npm" alt="npm version" /></a>
-  <a href="https://github.com/1mancompany/OneManCompany/stargazers"><img src="https://img.shields.io/github/stars/1mancompany/OneManCompany?style=social" alt="GitHub stars" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/1mancompany/OneManCompany" alt="License" /></a>
-  <a href="https://github.com/1mancompany/OneManCompany/commits/main"><img src="https://img.shields.io/github/last-commit/1mancompany/OneManCompany" alt="Last commit" /></a>
+  <a href="https://github.com/asf9sf/OneManCompany/stargazers"><img src="https://img.shields.io/github/stars/asf9sf/OneManCompany?style=social" alt="GitHub stars" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/asf9sf/OneManCompany" alt="License" /></a>
+  <a href="https://github.com/asf9sf/OneManCompany/commits/main"><img src="https://img.shields.io/github/last-commit/asf9sf/OneManCompany" alt="Last commit" /></a>
   <a href="https://discord.gg/B6BfZ9tWa"><img src="https://img.shields.io/discord/1352123168498921472?color=5865F2&label=Discord&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://huggingface.co/papers/2604.22446"><img src="https://img.shields.io/badge/%F0%9F%A4%97-Paper-yellow" alt="HuggingFace Paper" /></a>
 </p>
 
 <p align="center">
-  <a href="https://1mancompany.github.io/OneManCompany/">主页</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README.md">English</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://1mancompany.github.io/OneManCompany/docs/zh/">文档</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://one-man-company.com">Talent Market</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://github.com/1mancompany/OneManCompany/issues">Issues</a>
+  <a href="https://asf9sf.github.io/OneManCompany/">主页</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README.md">English</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://asf9sf.github.io/OneManCompany/docs/zh/">文档</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://one-man-company.com">Talent Market</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://github.com/asf9sf/OneManCompany/issues">Issues</a>
 </p>
 
 > 别人用 AI 写代码，你用 AI 开公司。
@@ -103,7 +116,7 @@ OneManCompany 是一个开源的 AI 操作系统，让任何人都能在浏览�
 - **1-on-1 辅导** —— CEO 谈话后员工行为永久改变，写进 work principles
 - **热重载与优雅重启** —— AI 公司也需要零停机部署
 
-缺了什么？[提个 Issue](https://github.com/1mancompany/OneManCompany/issues) 或者自己来建——这就是开源的魅力。
+缺了什么？[提个 Issue](https://github.com/asf9sf/OneManCompany/issues) 或者自己来建——这就是开源的魅力。
 
 ### 为什么是"操作系统"，而不仅仅是一家公司
 
@@ -205,19 +218,19 @@ OneManCompany 不止于内置能力——它面向全球 Agent 社区开放。
 <table>
   <tr>
     <td align="center" width="50%">
-      <a href="https://1mancompany.github.io/OneManCompany/#demos">
-        <img src="https://github.com/1mancompany/OneManCompany/releases/download/demos/lets-make-a-game.gif" alt="做个游戏" width="100%">
+      <a href="https://asf9sf.github.io/OneManCompany/#demos">
+        <img src="https://github.com/asf9sf/OneManCompany/releases/download/demos/lets-make-a-game.gif" alt="做个游戏" width="100%">
       </a>
       <br><b>「做个游戏」</b>
       <br><i>CEO 一句话 —— 团队自主完成整个游戏开发。</i>
     </td>
     <td align="center" width="50%">
-      <i>更多演示即将上线 —— <a href="https://github.com/1mancompany/OneManCompany/issues">提个需求</a></i>
+      <i>更多演示即将上线 —— <a href="https://github.com/asf9sf/OneManCompany/issues">提个需求</a></i>
     </td>
   </tr>
 </table>
 
-<p align="center"><a href="https://1mancompany.github.io/OneManCompany/#demos">在官网查看完整视频 →</a></p>
+<p align="center"><a href="https://asf9sf.github.io/OneManCompany/#demos">在官网查看完整视频 →</a></p>
 
 ---
 
@@ -277,7 +290,7 @@ CEO（你，唯一能喝咖啡的人）
 | **Claude Code** | 能力更强，更省 token 开销 | 需要安装 [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) + [Claude Pro/Max 订阅](https://claude.ai) |
 | **OpenClaw** *(即将推出)* | 开源替代，支持多种 LLM 后端 | 需要安装 [OpenClaw CLI](https://github.com/openclaw/openclaw) + 兼容的 LLM API Key |
 
-默认使用 Company Hosted Agent，无需额外订阅即可开始。使用 Claude Code 或 OpenClaw 前需先安装对应 CLI，详见[执行模式文档](https://1mancompany.github.io/OneManCompany/docs/zh/guide/execution-modes/)。
+默认使用 Company Hosted Agent，无需额外订阅即可开始。使用 Claude Code 或 OpenClaw 前需先安装对应 CLI，详见[执行模式文档](https://asf9sf.github.io/OneManCompany/docs/zh/guide/execution-modes/)。
 
 <details>
 <summary><b>macOS</b></summary>
@@ -343,7 +356,7 @@ bash start.sh
 
 ```bash
 # 1. 克隆
-git clone https://github.com/1mancompany/OneManCompany.git
+git clone https://github.com/asf9sf/OneManCompany.git
 cd OneManCompany
 
 # 2. 启动（自动安装 UV + Python，首次运行进入配置流程）
@@ -410,22 +423,22 @@ npx --yes @1mancompany/onemancompany@latest uninstall
 
 欢迎贡献代码，我们鼓励 vibe-coding。AI 贡献代码请遵照 [vibe-coding-guide](vibe-coding-guide.md)。
 
-这是一份动态计划——[提需求](https://github.com/1mancompany/OneManCompany/issues) 或 [直接贡献代码](https://github.com/1mancompany/OneManCompany/pulls)，都欢迎。
+这是一份动态计划——[提需求](https://github.com/asf9sf/OneManCompany/issues) 或 [直接贡献代码](https://github.com/asf9sf/OneManCompany/pulls)，都欢迎。
 
 ---
 
 ## 文档
 
-**[完整文档站](https://1mancompany.github.io/OneManCompany/docs/zh/)** —— 功能指南、使用说明、技术参考。
+**[完整文档站](https://asf9sf.github.io/OneManCompany/docs/zh/)** —— 功能指南、使用说明、技术参考。
 
 | 用户指南 | 说明 |
 | --- | --- |
-| [快速上手](https://1mancompany.github.io/OneManCompany/docs/zh/guide/getting-started/) | 首次启动到完成第一个任务 |
-| [执行模式](https://1mancompany.github.io/OneManCompany/docs/zh/guide/execution-modes/) | Company Hosted Agent vs Claude Code |
-| [任务管理](https://1mancompany.github.io/OneManCompany/docs/zh/guide/task-management/) | 创建、分派、审批、迭代 |
-| [招聘与人才市场](https://1mancompany.github.io/OneManCompany/docs/zh/guide/hiring/) | 搜索、面试、入职 AI 员工 |
-| [1-on-1 辅导](https://1mancompany.github.io/OneManCompany/docs/zh/guide/coaching/) | CEO 指导，永久改变员工行为 |
-| [绩效管理](https://1mancompany.github.io/OneManCompany/docs/zh/guide/performance/) | 考核、PIP、晋升、解雇 |
+| [快速上手](https://asf9sf.github.io/OneManCompany/docs/zh/guide/getting-started/) | 首次启动到完成第一个任务 |
+| [执行模式](https://asf9sf.github.io/OneManCompany/docs/zh/guide/execution-modes/) | Company Hosted Agent vs Claude Code |
+| [任务管理](https://asf9sf.github.io/OneManCompany/docs/zh/guide/task-management/) | 创建、分派、审批、迭代 |
+| [招聘与人才市场](https://asf9sf.github.io/OneManCompany/docs/zh/guide/hiring/) | 搜索、面试、入职 AI 员工 |
+| [1-on-1 辅导](https://asf9sf.github.io/OneManCompany/docs/zh/guide/coaching/) | CEO 指导，永久改变员工行为 |
+| [绩效管理](https://asf9sf.github.io/OneManCompany/docs/zh/guide/performance/) | 考核、PIP、晋升、解雇 |
 
 | 技术参考 | 说明 |
 | --- | --- |
@@ -446,7 +459,7 @@ npx --yes @1mancompany/onemancompany@latest uninstall
 - **报告问题** —— 帮我们发现和修复 Bug
 
 <p align="center">
-  <a href="https://1mancompany.github.io/OneManCompany/join/"><img src="docs/join/entry-qr.png" alt="OMC 微信社区永久入口二维码" width="200" /></a>
+  <a href="https://asf9sf.github.io/OneManCompany/join/"><img src="docs/join/entry-qr.png" alt="OMC 微信社区永久入口二维码" width="200" /></a>
   <br />
   <sub>扫码打开 OMC 微信社区永久入口</sub>
 </p>
@@ -455,15 +468,6 @@ npx --yes @1mancompany/onemancompany@latest uninstall
 
 ---
 
-## Star History
-
-<a href="https://www.star-history.com/?repos=1mancompany%2FOneManCompany&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=1mancompany/OneManCompany&type=date&theme=dark&legend=top-left&sealed_token=69KMopaLSYQ037wYSGySXTYgO0zP1H4aNs7vxntM0ADV4hFWqQ4TfmrJimV5xNQ6aVcIpluzrkCFCNOgu65laAWF42Nn8B_wBDZtwrk3rAWwo86zN_-Gqg" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=1mancompany/OneManCompany&type=date&legend=top-left&sealed_token=69KMopaLSYQ037wYSGySXTYgO0zP1H4aNs7vxntM0ADV4hFWqQ4TfmrJimV5xNQ6aVcIpluzrkCFCNOgu65laAWF42Nn8B_wBDZtwrk3rAWwo86zN_-Gqg" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=1mancompany/OneManCompany&type=date&legend=top-left&sealed_token=69KMopaLSYQ037wYSGySXTYgO0zP1H4aNs7vxntM0ADV4hFWqQ4TfmrJimV5xNQ6aVcIpluzrkCFCNOgu65laAWF42Nn8B_wBDZtwrk3rAWwo86zN_-Gqg" />
- </picture>
-</a>
 
 ---
 
@@ -476,7 +480,7 @@ npx --yes @1mancompany/onemancompany@latest uninstall
   title = {OneManCompany: The Agent Operating System for One-Person Companies},
   author = {Zhengxu Yu, Fu Yu, Zhiyuan He, Yuxuan Huang, Lee Ka Yiu, Meng Fang, Weilin Luo, Jun Wang},
   email = {yuzxfred@gmail.com},
-  url = {https://github.com/1mancompany/OneManCompany},
+  url = {https://github.com/asf9sf/OneManCompany},
   year = {2026},
   license = {Apache-2.0}
 }
