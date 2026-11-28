@@ -464,7 +464,8 @@ class TestProbeChatEdgeCases:
         mock_client = AsyncMock()
         mock_client.chat.completions.create = AsyncMock(side_effect=Exception("z" * 300))
         with patch("onemancompany.core.auth_verify._make_openai_client", return_value=mock_client):
-            ok, err = await probe_chat("test", "sk-test", "model")
+            ok, err = await probe_chat("test", "sk-test", "model",
+                                       base_url="https://api.example.com/v1")
         assert ok is False
         assert err.endswith("...")
 
