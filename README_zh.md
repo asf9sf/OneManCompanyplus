@@ -198,26 +198,34 @@ OneManCompany 不止于内置能力——它面向全球 Agent 社区开放。
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="img/task_tree.jpg" alt="任务树" />
-      <br><b>任务树</b> — 层级任务分解，依赖关系自动追踪
+      <img src="img/screenshot-main.png" alt="主界面" />
+      <br><b>中文主界面</b> — 像素风办公室 + CEO 控制台，全站中文化
     </td>
     <td align="center" width="50%">
-      <img src="img/task_tree_1.jpg" alt="任务管理" />
-      <br><b>任务管理</b> — CEO 逐层审批，质量关卡把控
+      <img src="img/screenshot-workspace.png" alt="实时工作区" />
+      <br><b>实时工作区</b> — 点文件树里的 HTML 直接 iframe 渲染真实效果
     </td>
   </tr>
-  <!-- 添加更多截图，复制一个 <tr>...</tr> 块即可：
   <tr>
     <td align="center" width="50%">
-      <img src="img/YOUR_IMAGE.jpg" alt="描述" />
-      <br><b>标题</b> — 简要说明
+      <img src="img/screenshot-task-tree.png" alt="任务树" />
+      <br><b>流程图 · 任务树</b> — 无限画布平移缩放，节点中文标题与摘要
     </td>
     <td align="center" width="50%">
-      <img src="img/YOUR_IMAGE.jpg" alt="描述" />
-      <br><b>标题</b> — 简要说明
+      <img src="img/screenshot-architecture.png" alt="项目架构" />
+      <br><b>项目架构图</b> — 按入口层 / 文档说明等分层展示代码结构
     </td>
   </tr>
-  -->
+  <tr>
+    <td align="center" width="50%">
+      <img src="img/screenshot-mobile.png" alt="手机看板" />
+      <br><b>手机看板 /m</b> — 局域网 + 访问口令，随时掌握公司状态
+    </td>
+    <td align="center" width="50%">
+      <b>以上截图均由本项目实际运行生成</b><br>
+      使用番茄钟项目演示：从「导入工作空间」到任务树、架构图、实时预览，全程自动。
+    </td>
+  </tr>
 </table>
 
 <table>
