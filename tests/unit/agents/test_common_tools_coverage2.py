@@ -33,7 +33,8 @@ class TestWriteTool:
         existing.write_text("old content")
 
         _files_read_by_employee.pop("00010", None)
-        with patch("onemancompany.agents.common_tools._resolve_employee_path", return_value=existing):
+        with patch("onemancompany.agents.common_tools._resolve_employee_path", return_value=existing), \
+             patch("onemancompany.agents.common_tools._resolve_writable_path", return_value=existing):
             result = await write.ainvoke({
                 "file_path": "test.txt",
                 "content": "new",
@@ -50,6 +51,7 @@ class TestWriteTool:
 
         _files_read_by_employee.setdefault("00010", set()).add(str(existing))
         with patch("onemancompany.agents.common_tools._resolve_employee_path", return_value=existing), \
+             patch("onemancompany.agents.common_tools._resolve_writable_path", return_value=existing), \
              patch("onemancompany.core.store.mark_dirty_for_path"):
             result = await write.ainvoke({
                 "file_path": "test.txt",
@@ -85,7 +87,8 @@ class TestEditTool:
         f = tmp_path / "test.txt"
         f.write_text("content")
         _files_read_by_employee.pop("00010", None)
-        with patch("onemancompany.agents.common_tools._resolve_employee_path", return_value=f):
+        with patch("onemancompany.agents.common_tools._resolve_employee_path", return_value=f), \
+             patch("onemancompany.agents.common_tools._resolve_writable_path", return_value=f):
             result = await edit.ainvoke({
                 "file_path": "test.txt",
                 "old_string": "content",
@@ -101,6 +104,7 @@ class TestEditTool:
         f.write_text("aaa bbb aaa")
         _files_read_by_employee.setdefault("00010", set()).add(str(f))
         with patch("onemancompany.agents.common_tools._resolve_employee_path", return_value=f), \
+             patch("onemancompany.agents.common_tools._resolve_writable_path", return_value=f), \
              patch("onemancompany.core.store.mark_dirty_for_path"):
             result = await edit.ainvoke({
                 "file_path": "test.txt",
