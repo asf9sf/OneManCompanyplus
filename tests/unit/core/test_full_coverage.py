@@ -697,7 +697,7 @@ class TestVerificationEvidenceEdgeCases:
             files_written=[f"file{i}.py" for i in range(8)],
         )
         block = ev.to_review_block()
-        assert "and 3 more" in block
+        assert ("and 3 more" in block) or ("另有 3 个" in block)
 
     def test_review_block_with_commands(self):
         """Line 78-80: commands_run with exit codes."""
