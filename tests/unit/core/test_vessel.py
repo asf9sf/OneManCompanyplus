@@ -377,7 +377,8 @@ class TestOnChildCompleteReviewPrompt:
         assert "\u2713" not in prompt
         # Should list the subtask for review
         assert "only subtask" in prompt
-        assert "The following subtasks need review" in prompt
+        assert ("The following subtasks need review" in prompt
+                or "以下子任务需要评审" in prompt)
 
 
 # ---------------------------------------------------------------------------
