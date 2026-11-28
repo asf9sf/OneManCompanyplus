@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>一人公司</title>
+  <link rel="stylesheet" href="vendor/fonts.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app" role="application" aria-label="一人公司 CEO 控制台">
+    <!-- Left top: Products & Projects -->
+    <aside id="left-top-panel" aria-label="产品">
+      <div class="collapsible-header" data-target="projects-panel-body">
+        <span class="collapse-arrow">&#9660;</span>
+        <h3 class="pixel-title">产品</h3>
+        <button id="create-product-btn" class="panel-add-btn" title="新建产品" aria-label="新建产品">+</button>
+        <button id="import-product-btn" class="panel-add-btn" title="导入产品" aria-label="导入产品">&#8593;</button>
+        <button id="gc-projects-btn" class="panel-add-btn" title="清理残留项目目录（已删除项目留下的半个目录）" aria-label="清理残留项目目录">&#9851;</button>
+      </div>
+      <div id="projects-panel-body" class="collapsible-body">
+        <div id="projects-panel-list"></div>
+      </div>
+    </aside>
+
+    <!-- Left bottom: Activity Log -->
+    <aside id="left-bottom-panel" aria-label="活动日志">
+      <div class="collapsible-header" data-target="activity-body">
+        <span class="collapse-arrow">&#9660;</span>
+        <h3 class="pixel-title">活动日志</h3>
+      </div>
+      <div id="activity-body" class="collapsible-body collapsible-flex">
+        <div id="activity-log" style="background:#0a0a0a;flex:1"></div>
+      </div>
+    </aside>
+
+    <!-- Center top: Office Canvas -->
+    <main id="office-panel">
+      <div class="panel-header">
+        <h1 class="pixel-title">&#127970; 一人公司 <span id="app-version" class="version-badge"></span></h1>
+        <button id="import-workspace-btn" class="import-ws-btn" title="把一个本地代码目录导入为项目工作空间">
+          &#128229; 导入工作空间
+        </button>
+        <div id="status-bar">
+          <span class="status-item" id="employee-count">&#128101; 2</span>
+          <span class="status-item status-clickable" id="tool-count" onclick="window.app.openToolList()">&#128295; 0</span>
+          <span class="status-item" id="room-count">&#127970; 0/0</span>
+          <!-- Meeting moved to /meeting slash command in CEO console -->
+          <button id="ex-employee-toolbar-btn" class="toolbar-icon-btn" title="离职员工墙" aria-label="离职员工墙">&#128220;</button>
+          <button id="company-culture-toolbar-btn" class="toolbar-icon-btn" title="企业文化" aria-label="企业文化">&#127988;</button>
+          <button id="company-direction-toolbar-btn" class="toolbar-icon-btn" title="公司方向" aria-label="公司方向">&#127919;</button>
+          <button id="dashboard-toolbar-btn" class="toolbar-icon-btn" title="数据看板" aria-label="数据看板">&#128202;</button>
+          <button id="announcements-toolbar-btn" class="toolbar-icon-btn" title="公告" aria-label="公告" style="position:relative;">&#128276;<span id="announcements-badge" class="announcement-badge hidden"></span></button>
+          <button id="settings-toolbar-btn" class="toolbar-icon-btn" title="设置" aria-label="设置">&#9881;</button>
+          <span class="status-item" id="connection-status" role="status" aria-live="polite">&#9679; 离线</span>
+          <span class="status-item" id="last-sync-time"></span>
+        </div>
+      </div>
+      <canvas id="office-canvas" width="640" height="480" aria-label="办公室平面图" role="img"></canvas>
+      <div id="tooltip" class="tooltip hidden"></div>
+    </main>
+
+    <!-- Right top: Team Roster -->
+    <aside id="roster-panel" aria-label="员工名册">
+      <div class="collapsible-header" data-target="roster-body">
+        <span class="collapse-arrow">&#9660;</span>
+        <h3 class="pixel-title">员工名册</h3>
+      </div>
+      <div id="roster-body" class="collapsible-body">
+        <div id="roster-filters" class="roster-filters">
+          <select id="roster-filter-role" class="roster-filter-select"><option value="">全部角色</option></select>
+          <select id="roster-filter-dept" class="roster-filter-select"><option value="">全部部门</option></select>
+          <select id="roster-filter-level" class="roster-filter-select"><option value="">全部级别</option></select>
+        </div>
+        <div id="roster-list"></div>
+      </div>
+    </aside>
+
+    <!-- Bottom spanning center+right: CEO Console -->
+    <div id="console-panel">
+      <div class="collapsible-header" data-target="ceo-body">
+        <span class="collapse-arrow">&#9660;</span>
+        <h2 class="pixel-title">CEO 控制台</h2>
+      </div>
+      <div id="ceo-body" class="collapsible-body collapsible-flex">
+        <div id="ceo-avatar-area">
+          <img id="ceo-avatar" width="32" height="32" src="/api/employees/00001/avatar" onerror="this.style.display='none'" />
+          <span class="ceo-label">&#128081; 你</span>
+          <button id="dnd-toggle-btn" class="toolbar-icon-btn" title="免打扰" aria-label="免打扰">&#127769;</button>
+          <button id="bg-tasks-toolbar-btn" class="toolbar-icon-btn" title="后台任务" aria-label="后台任务">&#9641;</button>
+          <button id="screenshot-toolbar-btn" class="toolbar-icon-btn" title="导出截图" aria-label="导出截图">&#128247;</button>
+          <button id="abort-all-toolbar-btn" class="toolbar-icon-btn" title="停止全部任务" aria-label="停止全部任务" style="color: #ff4444;">&#9888;</button>
+          <button id="reload-toolbar-btn" class="reload-btn" title="从磁盘重新加载全部数据" aria-label="从磁盘重新加载全部数据">&#128260;</button>
+        </div>
+        <div id="ceo-split">
+          <div id="ceo-project-list">
+            <div id="ceo-chat-btn" class="ceo-nav-btn active" title="与 EA 对话">&#128172; 对话</div>
+            <div class="ceo-section-header">项目</div>
+            <div id="ceo-projects-section"></div>
+            <div id="ceo-oneonone-section">
+              <div class="ceo-section-header" id="ceo-oneonone-toggle">
+                <span class="ceo-section-arrow">&#9660;</span> 一对一
+              </div>
+              <div id="ceo-oneonone-items"></div>
+            </div>
+          </div>
+          <div id="ceo-list-toggle" title="展开 / 收起项目列表">&#9664;</div>
+          <div id="ceo-conv-panel">
+            <div id="ceo-conv-messages"></div>
+            <div id="ceo-typing-indicator" class="hidden">
+              <span class="ceo-typing-dot"></span>
+              <span class="ceo-typing-dot"></span>
+              <span class="ceo-typing-dot"></span>
+            </div>
+            <div id="ceo-conv-input-area">
+              <div id="ceo-product-row">
+                <select id="ceo-product-select" title="把任务关联到产品">
+                  <option value="">无产品</option>
+                </select>
+              </div>
+              <div id="ceo-preview-bar" class="chat-preview-bar hidden"></div>
+              <div id="ceo-conv-input-row">
+                <label class="chat-attach-btn" id="ceo-attach-btn" title="添加附件（文件或图片），随下一条消息一起发送">
+                  <input type="file" id="ceo-file-input" multiple hidden />
+                  &#128206;
+                </label>
+                <textarea id="ceo-conv-input" placeholder="$ 输入消息，/ 查看命令（回车发送）" rows="1" aria-label="CEO 消息输入框"></textarea>
+              </div>
+              <div id="ceo-slash-menu" class="hidden"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unified Conversation Chat (replaces CEO Console when active) -->
+      <div id="right-panel-chat" class="hidden"></div>
+    </div>
+  </div>
+
+  <!-- 实时工作区面板（右侧浮层，跟随任务显示正在读写的文件与效果预览） -->
+  <aside id="workspace-panel" class="workspace-panel hidden" aria-label="实时工作区">
+    <div class="workspace-header">
+      <span class="workspace-title">&#128193; 实时工作区</span>
+      <span id="ws-project-label" class="workspace-project">未选择项目</span>
+      <button id="ws-flow-btn" class="toolbar-icon-btn ws-flow-btn" title="查看项目流程图（任务树 / 运行逻辑）" aria-label="查看项目流程图">&#128506; 流程图</button>
+      <button id="ws-refresh-btn" class="toolbar-icon-btn" title="刷新文件列表" aria-label="刷新文件列表">&#128260;</button>
+      <button id="ws-fullscreen-btn" class="toolbar-icon-btn" title="全屏 / 半屏切换" aria-label="全屏或半屏切换">&#10530;</button>
+      <button id="ws-close-btn" class="toolbar-icon-btn" title="收起面板" aria-label="收起面板">&#10005;</button>
+    </div>
+    <div class="workspace-body">
+      <div id="ws-files-pane" class="workspace-files-pane">
+        <div class="workspace-pane-title">&#128196; 文件 <span id="ws-file-count" class="ws-count"></span></div>
+        <div id="ws-recent" class="workspace-recent"></div>
+        <div id="ws-tree" class="workspace-tree"></div>
+      </div>
+      <div id="ws-preview-pane" class="workspace-preview-pane">
+        <div class="workspace-preview-bar">
+          <span id="ws-preview-name">未选择文件</span>
+          <button id="ws-design-btn" class="pixel-btn secondary ws-design-btn hidden" title="在空白画布上拖框标出布局，再交给 AI 写成代码">&#127912; 设计</button>
+          <button id="ws-inspect-btn" class="pixel-btn secondary ws-inspect-btn hidden" title="框出页面里所有元素，可拖动调整、右键取代码发给 EA">&#128027; 调试</button>
+          <button id="ws-open-browser-btn" class="pixel-btn secondary" title="在新浏览器窗口打开">浏览器打开 &#8599;</button>
+        </div>
+        <div id="ws-preview-content" class="workspace-preview-content">
+          <div class="ws-empty">点击左侧文件查看内容，HTML 产物会直接在这里渲染出效果。</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <button id="workspace-toggle-btn" class="workspace-toggle-btn" title="展开实时工作区" aria-label="展开实时工作区">&#128193;</button>
+
+  <!-- 项目流程图弹窗：任务树层级图 + 运行逻辑依赖图 -->
+  <div id="flow-modal" class="modal-overlay hidden" role="dialog" aria-label="项目流程图">
+    <div class="modal-content flow-modal-content">
+      <div class="modal-header flow-modal-header">
+        <span class="modal-title">&#128506; 项目流程图 <span id="flow-project-label" class="flow-project-label"></span></span>
+        <button id="flow-close-btn" class="modal-close" aria-label="关闭流程图">&#10005;</button>
+      </div>
+      <div class="flow-toolbar">
+        <button class="flow-tab flow-tab-active" data-view="tree">任务树</button>
+        <button class="flow-tab" data-view="runtime">运行逻辑</button>
+        <button class="flow-tab" data-view="arch">项目架构</button>
+        <span id="flow-runtime-mode" class="flow-runtime-mode hidden">
+          <button class="flow-mode-btn flow-mode-active" data-mode="deps">任务依赖</button>
+          <button class="flow-mode-btn" data-mode="calls">代码调用</button>
+        </span>
+        <span class="flow-toolbar-spacer"></span>
+        <button id="flow-zoom-out" class="toolbar-icon-btn" title="缩小" aria-label="缩小">&#8722;</button>
+        <span id="flow-zoom-label" class="flow-zoom-label">100%</span>
+        <button id="flow-zoom-in" class="toolbar-icon-btn" title="放大" aria-label="放大">&#43;</button>
+        <button id="flow-fit" class="toolbar-icon-btn" title="适应窗口" aria-label="适应窗口">&#10530;</button>
+        <button id="flow-refresh-btn" class="toolbar-icon-btn" title="重新加载" aria-label="重新加载流程图">&#128260;</button>
+      </div>
+      <div class="flow-body">
+        <div id="flow-canvas" class="flow-canvas">
+          <div id="flow-loading" class="flow-loading">正在加载项目任务树…</div>
+          <svg id="flow-svg" class="flow-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+        <aside id="flow-detail" class="flow-detail">
+          <div class="flow-detail-empty">点击流程图中的节点查看详情</div>
+        </aside>
+      </div>
+      <div class="flow-legend" id="flow-legend"></div>
+    </div>
+  </div>
+
+  <!-- 导入工作空间 -->
+  <div id="ws-import-modal" class="modal-overlay hidden" role="dialog" aria-label="导入工作空间">
+    <div class="modal-content ws-import-modal-content">
+      <div class="modal-header">
+        <h3>&#128229; 导入工作空间</h3>
+        <button class="modal-close" id="ws-import-close" aria-label="关闭">&#10005;</button>
+      </div>
+      <div class="modal-body ws-import-body">
+        <div class="ws-import-field">
+          <label for="ws-import-path">工作空间目录（完整路径）</label>
+          <div class="ws-import-path-row">
+            <input id="ws-import-path" type="text" placeholder="例如 F:\myproject" autocomplete="off" spellcheck="false" />
+            <button id="ws-import-browse" class="pixel-btn secondary">浏览目录</button>
+          </div>
+        </div>
+        <div class="ws-import-field">
+          <label for="ws-import-name">项目名称（留空则用目录名）</label>
+          <input id="ws-import-name" type="text" placeholder="留空则使用目录名" autocomplete="off" />
+        </div>
+        <div id="ws-import-browser" class="ws-import-browser hidden">
+          <div class="ws-import-browser-head">
+            <button id="ws-import-up" class="pixel-btn secondary">&#8593; 上级</button>
+            <button id="ws-import-pick" class="pixel-btn secondary">用当前目录</button>
+            <span id="ws-import-cwd" class="ws-import-cwd"></span>
+          </div>
+          <div id="ws-import-dir-list" class="ws-import-dir-list"></div>
+        </div>
+        <div id="ws-import-hint" class="ws-import-hint">
+          只读取你的代码，不改动任何源码；会在该目录写入 <code>task_tree.yaml</code> 和 <code>flow_graph.json</code> 两个流程数据文件。导入后会立即生成任务树、运行逻辑、项目架构三张图。
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="ws-import-cancel" class="pixel-btn secondary">取消</button>
+        <button id="ws-import-confirm" class="pixel-btn">开始导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Floating Panel (positioned via JS) -->
+  <div id="settings-floating-panel" class="floating-panel hidden">
+    <div class="floating-panel-header">
+      <span>&#9881; 设置</span>
+      <button class="floating-panel-close" onclick="document.getElementById('settings-floating-panel').classList.add('hidden')">&#10005;</button>
+    </div>
+    <div class="floating-panel-body">
+      <div class="settings-section-header" data-target="settings-api-body">
+        <span class="settings-collapse-arrow">&#9654;</span>
+        <span class="settings-section-title">&#128273; API 连接</span>
+      </div>
+      <div id="settings-api-body" class="settings-section-body">
+        <div id="api-settings-content"></div>
+      </div>
+      <div class="settings-section-header" data-target="settings-crons-body">
+        <span class="settings-collapse-arrow">&#9654;</span>
+        <span class="settings-section-title">&#9200; 系统定时任务</span>
+      </div>
+      <div id="settings-crons-body" class="settings-section-body collapsed">
+        <div id="system-crons-content"></div>
+      </div>
+      <div class="settings-section-header" data-target="settings-memory-body">
+        <span class="settings-collapse-arrow">&#9654;</span>
+        <span class="settings-section-title">&#129504; 长期记忆</span>
+      </div>
+      <div id="settings-memory-body" class="settings-section-body collapsed">
+        <div id="memory-settings-content"></div>
+      </div>
+      <div class="settings-section-header" data-target="settings-display-body">
+        <span class="settings-collapse-arrow">&#9654;</span>
+        <span class="settings-section-title">&#128065; 显示</span>
+      </div>
+      <div id="settings-display-body" class="settings-section-body collapsed">
+        <div style="padding: 8px;">
+          <label style="color: #aaa; font-size: 10px; display: block; margin-bottom: 6px;">文字大小</label>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="color: #888; font-size: 8px;">A</span>
+            <input type="range" id="font-boost-slider" min="0" max="9" value="2" step="1" style="flex: 1; accent-color: var(--pixel-cyan);" />
+            <span style="color: #888; font-size: 14px; font-weight: bold;">A</span>
+            <span id="font-boost-label" style="color: var(--pixel-cyan); font-size: 10px; min-width: 30px;">+2px</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Announcements Panel -->
+  <div id="announcements-panel" class="floating-panel hidden" style="right: 120px; top: 36px; left: auto; width: 380px; max-height: 480px;">
+    <div class="floating-panel-header">
+      <span>&#128276; 公告</span>
+      <button class="floating-panel-close" onclick="document.getElementById('announcements-panel').classList.add('hidden')">&#10005;</button>
+    </div>
+    <div class="floating-panel-body" id="announcements-list" style="overflow-y: auto; max-height: 420px; padding: 8px;">
+      <div style="color: #666; font-size: 10px; text-align: center; padding: 20px 0;">加载中…</div>
+    </div>
+  </div>
+
+  <!-- 1-on-1 Meeting Modal (conversational chat) -->
+  <div id="oneonone-modal" class="modal-overlay hidden">
+    <div class="modal-content oneonone-modal-content">
+      <!-- Phase 1: Select meeting type + employee -->
+      <div id="oneonone-setup" class="oneonone-phase">
+        <div class="modal-header">
+          <h3 class="pixel-title">&#127891; 会议</h3>
+          <button id="oneonone-close-btn" class="modal-close">&#10005;</button>
+        </div>
+        <div class="modal-body" style="flex-direction:column;padding:12px;">
+          <label class="guidance-label">会议类型：</label>
+          <select id="meeting-type-select">
+            <option value="oneonone">一对一沟通</option>
+            <option value="all_hands">全员大会（CEO 讲话）</option>
+            <option value="discussion">自由讨论</option>
+          </select>
+          <div id="oneonone-employee-select-row">
+            <label class="guidance-label" style="margin-top:8px;">选择员工：</label>
+            <select id="oneonone-target">
+              <option value="">-- 选择员工 --</option>
+            </select>
+          </div>
+          <button id="oneonone-start-btn" class="pixel-btn guidance" disabled style="margin-top:10px;">&#127891; 开始面谈</button>
+        </div>
+      </div>
+      <!-- Phase 2: Chat -->
+      <div id="oneonone-chat-phase" class="oneonone-phase hidden">
+        <div class="modal-header">
+          <h3 class="pixel-title" id="oneonone-chat-title">&#127891; 一对一沟通</h3>
+          <button id="oneonone-close-btn2" class="modal-close">&#10005;</button>
+        </div>
+        <div class="chat-container">
+          <div id="oneonone-chat" class="chat-messages"></div>
+          <div id="oneonone-typing" class="chat-typing hidden">
+            <div class="typing-avatar">&#129302;</div>
+            <div class="typing-dots"><span></span><span></span><span></span></div>
+          </div>
+        </div>
+        <div id="oneonone-preview-bar" class="chat-preview-bar hidden"></div>
+        <div class="chat-input-area">
+          <label class="chat-attach-btn" title="添加附件（文件或图片）">
+            <input type="file" id="oneonone-file-input" multiple hidden />
+            &#128206;
+          </label>
+          <textarea id="oneonone-input" class="chat-textarea" placeholder="输入消息…" rows="1"></textarea>
+          <button id="oneonone-send-btn" class="chat-send-btn" title="发送">&#9654;</button>
+        </div>
+        <div class="oneonone-actions">
+          <button id="oneonone-end-btn" class="pixel-btn secondary">&#128308; 结束面谈</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Employee Detail Modal -->
+  <div id="employee-modal" class="modal-overlay hidden">
+    <div class="modal-content employee-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title" id="emp-modal-title">员工详情</h3>
+        <button id="employee-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body employee-modal-body">
+        <div class="emp-detail-grid">
+          <!-- Left: Status (compact) + Work Principles + 一对一记录 -->
+          <div class="emp-detail-col emp-detail-left">
+            <div class="employee-avatar-section" id="emp-detail-avatar-section">
+              <img id="emp-detail-avatar" class="employee-avatar" alt="AI employee avatar" />
+              <label class="avatar-upload-btn">
+                上传头像
+                <input type="file" accept="image/png,image/jpeg" style="display:none" id="emp-avatar-upload-input" />
+              </label>
+            </div>
+            <div class="emp-detail-status-card">
+              <div class="emp-detail-row">
+                <span class="emp-detail-label">#</span>
+                <span class="emp-detail-value" id="emp-detail-number"></span>
+              </div>
+              <div class="emp-detail-row">
+                <span class="emp-detail-label">姓名</span>
+                <span class="emp-detail-value" id="emp-detail-name"></span>
+              </div>
+              <div class="emp-detail-row">
+                <span class="emp-detail-label">昵称</span>
+                <span class="emp-detail-value" id="emp-detail-nickname"></span>
+              </div>
+              <div class="emp-detail-row">
+                <span class="emp-detail-label">部门</span>
+                <span class="emp-detail-value" id="emp-detail-department"></span>
+              </div>
+              <div class="emp-detail-row">
+                <span class="emp-detail-label">角色</span>
+                <span class="emp-detail-value" id="emp-detail-role"></span>
+              </div>
+              <div class="emp-detail-row">
+                <span class="emp-detail-label">级别</span>
+                <span class="emp-detail-value" id="emp-detail-level"></span>
+              </div>
+              <div class="emp-detail-row">
+                <span class="emp-detail-label">技能</span>
+                <span class="emp-detail-value" id="emp-detail-skills"></span>
+              </div>
+              <div class="emp-detail-row">
+                <span class="emp-detail-label">权限</span>
+                <span class="emp-detail-value" id="emp-detail-permissions"></span>
+              </div>
+              <div class="emp-detail-row">
+                <span class="emp-detail-label">薪资</span>
+                <span class="emp-detail-value" id="emp-detail-salary"></span>
+              </div>
+              <div class="emp-detail-row perf-row">
+                <span class="emp-detail-label">绩效</span>
+                <div class="emp-detail-value" id="emp-detail-perf-wrapper"></div>
+              </div>
+              <div id="emp-detail-hr-badges" class="emp-detail-row"></div>
+              <div id="emp-detail-okr-section" class="emp-detail-section emp-okr-section hidden">
+                <div class="emp-detail-section-title">目标与关键结果</div>
+                <div class="emp-detail-section-content" id="emp-detail-okrs"></div>
+              </div>
+              <div id="emp-settings-container" class="emp-detail-section emp-model-section-wrap">
+                <!-- Dynamically rendered from manifest.json settings -->
+              </div>
+              <button id="emp-oneonone-btn" class="pixel-btn emp-fire-btn">&#127891; 开始一对一</button>
+              <button id="emp-fire-btn" class="pixel-btn danger emp-fire-btn" style="display:none;">
+                &#128308; Dismiss Employee
+              </button>
+            </div>
+
+            <div class="emp-detail-section emp-detail-flex-section">
+              <div class="emp-detail-section-title">工作准则</div>
+              <div class="emp-detail-section-content" id="emp-detail-principles"></div>
+            </div>
+
+            <div class="emp-detail-section emp-detail-flex-section">
+              <div class="emp-detail-section-title">一对一记录</div>
+              <div class="emp-detail-section-content" id="emp-detail-guidance"></div>
+            </div>
+
+            <div class="emp-detail-section emp-detail-flex-section" id="emp-detail-cron-section">
+              <div class="emp-detail-section-title" style="display:flex;align-items:center;justify-content:space-between;">
+                <span>定时任务</span>
+                <button class="emp-cron-stop-all-btn" id="emp-cron-stop-all-btn" style="display:none;">全部停止</button>
+              </div>
+              <div class="emp-detail-section-content" id="emp-detail-crons">
+                <span class="empty-hint">暂无定时任务</span>
+              </div>
+            </div>
+
+            <div class="emp-section" id="emp-detail-projects-section">
+              <div class="emp-section-title">项目历史</div>
+              <div id="emp-detail-projects" class="emp-detail-projects">
+                <span class="empty-hint">加载中…</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Center: Task Board -->
+          <div class="emp-detail-col emp-detail-center">
+            <div class="emp-detail-section emp-detail-fill-section">
+              <div class="emp-detail-section-title">任务看板</div>
+              <div class="emp-detail-section-content" id="emp-detail-taskboard">
+                <span class="empty-hint">暂无任务</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Execution Log + Work History -->
+          <div class="emp-detail-col emp-detail-right">
+            <div class="emp-detail-section emp-detail-fill-section">
+              <div class="emp-detail-section-title">执行日志</div>
+              <div class="emp-detail-section-content emp-log-viewer" id="emp-detail-logs">
+                <span class="empty-hint">暂无日志</span>
+              </div>
+            </div>
+            <div class="emp-detail-section" style="max-height:150px;overflow-y:auto;margin-top:4px">
+              <div class="emp-detail-section-title">工作记录</div>
+              <div class="emp-detail-section-content" id="emp-detail-progress">
+                <span class="empty-hint">暂无工作记录</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Workflow Viewer/Editor Modal -->
+  <div id="workflow-modal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#128203; 公司制度 — 工作流</h3>
+        <button id="workflow-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body">
+        <div id="workflow-list" class="workflow-sidebar"></div>
+        <div id="workflow-editor" class="workflow-main">
+          <div id="workflow-placeholder" class="workflow-placeholder">&#8592; 选择左侧一个工作流查看</div>
+          <div id="workflow-rendered" class="workflow-rendered hidden"></div>
+          <textarea id="workflow-content" class="workflow-textarea hidden" rows="20"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="workflow-edit-btn" class="pixel-btn" disabled>&#9998; 编辑</button>
+        <button id="workflow-save-btn" class="pixel-btn hidden" disabled>&#128190; 保存修改</button>
+        <button id="workflow-cancel-btn" class="pixel-btn secondary">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Meeting Room Zoom Modal -->
+  <div id="meeting-modal" class="modal-overlay hidden">
+    <div class="modal-content meeting-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title" id="meeting-modal-title">&#127970; 会议室</h3>
+        <div class="meeting-modal-status">
+          <span id="meeting-modal-status-led" class="status-led free"></span>
+          <span id="meeting-modal-status-text" class="status-text">可用</span>
+        </div>
+        <button id="meeting-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body meeting-modal-body">
+        <!-- Left: Room info + participants -->
+        <div id="meeting-info-panel" class="meeting-info">
+          <div class="meeting-info-block">
+            <div class="meeting-info-label">容量</div>
+            <div id="meeting-capacity" class="meeting-info-value">可容纳 6 人</div>
+          </div>
+          <div class="meeting-info-block">
+            <div class="meeting-info-label">参与人</div>
+            <div id="meeting-participants" class="meeting-participants-list">无</div>
+          </div>
+        </div>
+        <!-- Right: Chat panel -->
+        <div id="meeting-chat-panel" class="meeting-chat">
+          <div class="meeting-chat-header">会议实时记录</div>
+          <div id="meeting-chat-messages" class="meeting-chat-messages"></div>
+        </div>
+        <div id="meeting-ceo-input-area" class="chat-input-area hidden">
+          <textarea id="meeting-ceo-input" class="chat-textarea" placeholder="向本次会议发言…" rows="1"></textarea>
+          <button id="meeting-ceo-send-btn" class="chat-send-btn">&#9654;</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hiring Request Modal (COO → CEO) -->
+  <div id="hiring-request-modal" class="modal-overlay hidden">
+    <div class="modal-content" style="max-width:320px;">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#128188; COO 招聘申请</h3>
+        <button id="hiring-request-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body" id="hiring-request-body"></div>
+      <div style="display:flex;gap:6px;justify-content:flex-end;padding:6px 8px;">
+        <button id="hiring-request-reject" class="pixel-btn" style="background:var(--pixel-red);font-size:7px;padding:3px 8px;">驳回</button>
+        <button id="hiring-request-approve" class="pixel-btn" style="background:var(--pixel-green);font-size:7px;padding:3px 8px;">通过</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dangerous Command Approval Modal (CEO 同框看指令 + 用途) -->
+  <div id="approval-modal" class="modal-overlay hidden">
+    <div class="modal-content approval-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#9888; 指令审批</h3>
+        <button id="approval-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body" id="approval-body"></div>
+      <div style="padding:0 10px 2px;">
+        <textarea id="approval-note" class="approval-note-input" rows="2"
+          placeholder="可选：给员工写一句话（如「只改 README，别动 core/」）。批准/拒绝都会带上。"></textarea>
+      </div>
+      <div class="approval-footer">
+        <label class="approval-remember">
+          <input type="checkbox" id="approval-remember" checked>
+          <span>本任务内同类操作不再询问</span>
+        </label>
+        <div class="approval-footer-btns">
+          <button id="approval-reject-btn" class="pixel-btn" style="background:var(--pixel-red);font-size:8px;padding:4px 10px;">拒绝</button>
+          <button id="approval-later-btn" class="pixel-btn" style="background:#2a2a3a;font-size:8px;padding:4px 10px;">稍后处理</button>
+          <button id="approval-approve-btn" class="pixel-btn" style="background:var(--pixel-green);font-size:8px;padding:4px 10px;">批准</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 待审批浮标：关掉弹窗后仍能看到还剩几条，点开继续处理 -->
+  <div id="approval-dock" class="approval-dock hidden">
+    <span class="approval-dock-icon">&#9203;</span>
+    <span id="approval-dock-text">待审批</span>
+  </div>
+
+  <!-- Candidate Selection Modal (Boss Online) -->
+  <div id="candidate-modal" class="modal-overlay hidden">
+    <div class="modal-content candidate-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#128100; CEO 在线 — 候选人选择</h3>
+        <button id="candidate-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body candidate-modal-body">
+        <div id="candidate-jd" class="candidate-jd"></div>
+        <div id="candidate-roles" class="candidate-roles"></div>
+        <div id="candidate-detail-panel" class="candidate-detail-panel hidden">
+          <div class="detail-panel-header">
+            <button id="detail-panel-close" class="detail-panel-close">&times;</button>
+          </div>
+          <div id="detail-panel-content" class="detail-panel-content"></div>
+          <div class="detail-panel-actions">
+            <button id="detail-interview-btn" class="pixel-btn">&#128172; 面试</button>
+            <button id="detail-select-btn" class="pixel-btn secondary">&#10004; 选择</button>
+          </div>
+        </div>
+      </div>
+      <div id="candidate-batch-bar" class="candidate-batch-bar hidden">
+        <span id="candidate-batch-count" class="batch-count">已选 0 人</span>
+        <button id="candidate-batch-hire-btn" class="pixel-btn batch-hire-btn" disabled>招聘团（0）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Talent Pool Modal -->
+  <div id="talent-pool-modal" class="modal-overlay hidden">
+    <div class="modal-content talent-pool-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#128188; 人才库</h3>
+        <span id="talent-pool-source-badge" class="talent-pool-badge"></span>
+        <button id="talent-pool-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body talent-pool-modal-body">
+        <div id="talent-pool-list" class="talent-pool-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interview Chatbot Modal -->
+  <div id="interview-modal" class="modal-overlay hidden">
+    <div class="modal-content interview-modal-content">
+      <div class="modal-header interview-header">
+        <div class="interview-header-info">
+          <h3 class="pixel-title" id="interview-modal-title">&#128172; 面试</h3>
+          <span class="interview-model-badge" id="interview-model-badge"></span>
+        </div>
+        <button id="interview-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="chat-container">
+        <div id="interview-chat" class="chat-messages"></div>
+        <div id="interview-typing" class="chat-typing hidden">
+          <div class="typing-avatar">&#129302;</div>
+          <div class="typing-dots"><span></span><span></span><span></span></div>
+        </div>
+      </div>
+      <div id="interview-preview-bar" class="chat-preview-bar hidden"></div>
+      <div class="chat-input-area">
+        <label class="chat-attach-btn" title="添加附件（文件或图片）">
+          <input type="file" id="interview-file-input" multiple hidden />
+          &#128206;
+        </label>
+        <textarea id="interview-question" class="chat-textarea" placeholder="输入消息…" rows="1"></textarea>
+        <button id="interview-ask-btn" class="chat-send-btn" title="发送">&#9654;</button>
+      </div>
+      <div class="interview-actions">
+        <button id="interview-hire-btn" class="pixel-btn">&#9989; 录用</button>
+        <button id="interview-back-btn" class="pixel-btn secondary">&#8592; 返回候选人列表</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Onboarding Progress Toast (non-blocking, bottom-right corner) -->
+  <div id="onboarding-progress-modal" class="onboarding-toast hidden">
+    <div class="onboarding-toast-header">
+      <span class="onboarding-toast-title">&#128640; 入职流程</span>
+      <button id="onboarding-toggle-btn" class="onboarding-toast-toggle">&#9660;</button>
+      <button id="onboarding-done-btn" class="onboarding-toast-close hidden">&#10005;</button>
+    </div>
+    <div id="onboarding-toast-body" class="onboarding-toast-body">
+      <div id="onboarding-progress-list" class="onboarding-list"></div>
+    </div>
+  </div>
+
+  <!-- Ex-Employee Wall Modal -->
+  <div id="ex-employee-modal" class="modal-overlay hidden">
+    <div class="modal-content ex-employee-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#128220; 离职员工墙</h3>
+        <button id="ex-employee-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body">
+        <div id="ex-employee-list" class="ex-employee-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Operations Dashboard Modal -->
+  <div id="dashboard-modal" class="modal-overlay hidden">
+    <div class="modal-content dashboard-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#128202; 数据看板</h3>
+        <button id="dashboard-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body">
+        <div id="dashboard-content" class="dashboard-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Company Culture Modal -->
+  <div id="company-culture-modal" class="modal-overlay hidden">
+    <div class="modal-content company-culture-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#127988; 企业文化</h3>
+        <button id="company-culture-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body company-culture-body">
+        <div class="company-culture-input-area">
+          <textarea id="company-culture-input" placeholder="新增一条企业文化…" rows="2"></textarea>
+          <button id="company-culture-add-btn" class="pixel-btn">&#10010; 添加</button>
+        </div>
+        <div id="company-culture-list" class="company-culture-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tool List Modal -->
+  <div id="tool-list-modal" class="modal-overlay hidden">
+    <div class="modal-content tool-list-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#128295; 工具清单</h3>
+        <button class="modal-close" onclick="document.getElementById('tool-list-modal').classList.add('hidden')">&times;</button>
+      </div>
+      <div class="modal-body" style="flex-direction:column;padding:8px;overflow-y:auto;">
+        <div id="tool-list-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Project Wall Modal -->
+  <div id="project-modal" class="modal-overlay hidden">
+    <div class="modal-content project-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#128203; 项目墙 — 全部任务</h3>
+        <button id="project-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body">
+        <div id="project-list" class="project-list"></div>
+        <div id="project-detail" class="project-detail hidden">
+          <div id="project-detail-content"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Product Detail Modal -->
+  <div id="product-modal" class="modal-overlay hidden">
+    <div class="modal-content product-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title" id="product-modal-title">产品详情</h3>
+        <button id="product-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body">
+        <div id="product-detail-content"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Company Direction Modal -->
+  <div id="company-direction-modal" class="modal-overlay hidden">
+    <div class="modal-content company-direction-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#127919; 公司方向</h3>
+        <button id="company-direction-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body company-direction-body">
+        <p style="font-size:7px;color:var(--text-dim);margin:0 0 8px;">设定公司的战略 / 方向。这段内容会注入到每位员工的提示词里。</p>
+        <textarea id="company-direction-input" placeholder="例如：我们专注于为独立创作者打造 AI 驱动的创意工具…" rows="5" style="width:100%;background:var(--bg-dark);color:var(--pixel-white);border:2px solid var(--border);font-family:'Press Start 2P',monospace;font-size:7px;padding:6px;resize:vertical;"></textarea>
+        <div style="margin-top:8px;display:flex;gap:6px;">
+          <button id="company-direction-enrich-btn" class="pixel-btn secondary" onclick="app.enrichCompanyDirection()">&#10024; 润色 / 扩写</button>
+          <button id="company-direction-save-btn" class="pixel-btn">&#128190; 保存</button>
+        </div>
+        <div id="company-direction-current" style="margin-top:12px;padding:8px;background:var(--bg-dark);border:2px solid var(--border);border-radius:4px;font-size:7px;color:var(--text-dim);white-space:pre-wrap;max-height:120px;overflow-y:auto;display:none;">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Generic popup modal (dynamically filled by open_popup events) -->
+  <div id="generic-popup-modal" class="modal-overlay hidden">
+    <div class="modal-content generic-popup-content">
+      <div class="modal-header">
+        <h3 class="pixel-title" id="generic-popup-title">通知</h3>
+        <button id="generic-popup-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body" id="generic-popup-body" style="flex-direction:column;padding:12px;">
+      </div>
+      <div class="modal-footer" id="generic-popup-footer" style="display:none;">
+      </div>
+    </div>
+  </div>
+
+  <!-- 需求澄清弹窗：提交前把模糊的一句话补成可执行规格 -->
+  <div id="intake-modal" class="modal-overlay hidden">
+    <div class="modal-content intake-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#128172; 需求确认</h3>
+        <button id="intake-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body intake-modal-body">
+        <div class="intake-hint" id="intake-reason">为了让执行更准确，请补充几个关键点：</div>
+        <div id="intake-questions"></div>
+      </div>
+      <div class="modal-footer intake-modal-footer">
+        <button id="intake-skip-btn" class="pixel-btn" type="button">跳过，直接执行</button>
+        <button id="intake-submit-btn" class="pixel-btn primary" type="button">确认并提交</button>
+      </div>
+    </div>
+  </div>
+
+  <style>
+    .intake-modal-content { max-width: 560px; width: 92vw; }
+    .intake-modal-body { flex-direction: column; padding: 14px; max-height: 56vh; overflow-y: auto; }
+    .intake-hint { font-size: 7px; color: var(--text-dim); margin-bottom: 12px; line-height: 1.7; }
+    .intake-q { margin-bottom: 14px; }
+    .intake-q-title { font-size: 8px; color: var(--pixel-yellow); margin-bottom: 6px; line-height: 1.6; }
+    .intake-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .intake-opt {
+      font-size: 7px; padding: 5px 9px; cursor: pointer;
+      background: var(--bg-2); border: 1px solid var(--line); color: var(--text);
+      border-radius: 3px; font-family: inherit; transition: none;
+    }
+    .intake-opt:hover { border-color: var(--pixel-cyan); }
+    .intake-opt.selected {
+      background: var(--pixel-cyan); color: #0e1116; border-color: var(--pixel-cyan); font-weight: bold;
+    }
+    .intake-modal-footer { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 14px; }
+  </style>
+
+  <!-- Code update banner -->
+  <div id="code-update-banner" class="code-update-banner hidden">
+    <span id="code-update-text">&#128260; 代码已更新</span>
+    <button id="code-update-apply-btn" class="pixel-btn small">应用</button>
+    <button id="code-update-dismiss-btn" class="dismiss-btn">&times;</button>
+  </div>
+
+  <!-- Reconnecting overlay -->
+  <div id="reconnecting-overlay" class="reconnecting-overlay hidden">
+    <span class="reconnecting-text">&#128260; 正在重连…</span>
+  </div>
+
+  <!-- Background Tasks Modal -->
+  <div id="bg-tasks-modal" class="modal-overlay hidden">
+    <div class="modal-content bg-tasks-modal-content">
+      <div class="modal-header">
+        <h3 class="pixel-title">&#9608; 后台任务</h3>
+        <span id="bg-tasks-slots" class="bg-tasks-slots"></span>
+        <button id="bg-tasks-close-btn" class="modal-close">&#10005;</button>
+      </div>
+      <div class="modal-body bg-tasks-body">
+        <div id="bg-tasks-list" class="bg-tasks-list"></div>
+        <div id="bg-tasks-detail" class="bg-tasks-detail">
+          <div class="bg-tasks-detail-empty">选择一个任务</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Product Modal -->
+  <div id="create-product-modal" class="modal-overlay hidden">
+    <div class="modal-content" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3 class="pixel-title">新建产品</h3>
+        <button class="modal-close" data-modal="create-product-modal">&times;</button>
+      </div>
+      <div class="modal-body" style="flex-direction:column;padding:12px;">
+        <div class="form-group">
+          <label class="form-label">姓名</label>
+          <input type="text" id="create-product-name" class="form-input" placeholder="e.g. OneManCompany官网" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">目标</label>
+          <textarea id="create-product-desc" class="form-input" rows="2" placeholder="产品目标 / 愿景"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">负责人</label>
+          <select id="create-product-owner" class="form-input">
+            <option value="">选择负责人…</option>
+          </select>
+        </div>
+        <div id="create-product-krs">
+          <label class="form-label">关键结果</label>
+          <div id="kr-list"></div>
+          <button id="add-kr-btn" class="btn-small">+ 添加 KR</button>
+        </div>
+        <div class="form-actions">
+          <button id="submit-create-product" class="btn-primary">创建</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Trace Viewer Modal -->
+  <div id="trace-modal" class="modal-overlay hidden">
+    <div class="modal-content" style="width:90vw;max-width:1200px;height:80vh;padding:0;background:#0a0a0a;border:1px solid #333">
+      <button class="modal-close" onclick="document.getElementById('trace-modal').classList.add('hidden')">&times;</button>
+      <div class="trace-container" style="height:100%">
+        <div class="trace-header">
+          <span class="trace-header-title" id="trace-modal-title">调用追踪</span>
+          <span class="trace-header-meta" id="trace-modal-meta"></span>
+        </div>
+        <div id="trace-feed-panel" style="flex:1;overflow:hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <link rel="stylesheet" href="vendor/xterm.min.css">
+  <script src="vendor/xterm.min.js"></script>
+  <script src="vendor/addon-fit.min.js"></script>
+<script src="https://unpkg.com/@antv/g6@4.8.24/dist/g6.min.js"></script>
+  <script src="conversation.js"></script>
+  <script src="office-tileatlas.js?v=17"></script>
+  <script src="office-camera.js?v=4"></script>
+  <script src="office-map.js?v=3"></script>
+  <script src="office-minimap.js?v=2"></script>
+  <script src="vendor/canvas2svg.js?v=1"></script>
+  <script src="office.js?v=29"></script>
+  <script src="screenshot.js?v=1"></script>
+  <script src="task-tree-g6.js?v=1"></script>
+  <link rel="stylesheet" href="trace-viewer.css">
+  <script src="trace-viewer.js"></script>
+  <script src="xterm-log.js"></script>
+  <script src="ceo-terminal.js"></script>
+  <script src="resize-handler.js"></script>
+  <script src="plugin-loader.js"></script>
+  <script src="app.js"></script>
+  <script src="designer.js"></script>
+</body>
+</html>

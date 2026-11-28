@@ -1,0 +1,19 @@
+id: writer-memory
+name: Writer Memory
+role: Writer
+description: 长篇写作记忆 / 设定一致性维护。Maintains character memory, plot continuity, and world-building consistency across novel chapters.
+agent_family: omctalent
+hosting: company
+skills:
+- core
+remote: false
+hiring_fee: 0.0
+salary_per_1m_tokens: 0.0
+temperature: 0.7
+auth_method: api_key
+personality_tags:
+- writer
+- memory
+- novel
+- consistency
+- story

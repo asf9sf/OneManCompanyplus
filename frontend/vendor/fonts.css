@@ -1,0 +1,8 @@
+/* 本地字体：避免依赖 fonts.googleapis.com（内网/墙内会超时并阻塞渲染） */
+@font-face {
+  font-family: 'Press Start 2P';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(pressstart2p.ttf) format('truetype');
+}

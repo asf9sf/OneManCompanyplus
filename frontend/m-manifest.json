@@ -1,0 +1,17 @@
+{
+  "name": "一人公司 · 手机看板",
+  "short_name": "一人公司",
+  "description": "在手机上看公司状态：谁在干活、任务卡在哪、有没有指令等你审批。",
+  "start_url": "/m",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d1014",
+  "theme_color": "#0d1014",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "/m-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/m-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/m-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
