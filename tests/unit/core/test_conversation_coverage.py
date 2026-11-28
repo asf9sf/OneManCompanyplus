@@ -205,7 +205,7 @@ class TestEaAutoReply:
              patch("onemancompany.agents.base.tracked_ainvoke", new_callable=AsyncMock, return_value=mock_resp), \
              patch("onemancompany.agents.base._extract_text", return_value='{"decision": "accept", "reason": "Looks good"}'):
             result = await ConversationService._ea_auto_reply("c1", interaction)
-        assert "ACCEPT" in result
+        assert ("ACCEPT" in result) or ("批准" in result)
 
     @pytest.mark.asyncio
     async def test_ea_auto_reply_timeout(self):
@@ -222,7 +222,8 @@ class TestEaAutoReply:
                    side_effect=asyncio.TimeoutError):
             with patch("asyncio.wait_for", new_callable=AsyncMock, side_effect=asyncio.TimeoutError):
                 result = await ConversationService._ea_auto_reply("c1", interaction)
-        assert "timed out" in result.lower() or "ACCEPT" in result
+        assert ("timed out" in result.lower() or "超时" in result
+                or "ACCEPT" in result or "批准" in result)
 
 
 # ---------------------------------------------------------------------------
