@@ -94,6 +94,7 @@ class TestWriteTool:
         target = tmp_path / "new_file.txt"
 
         with patch.object(ct_mod, "_resolve_employee_path", return_value=target), \
+             patch.object(ct_mod, "_resolve_writable_path", return_value=target), \
              patch("onemancompany.core.store.mark_dirty_for_path"):
             result = await ct_mod.write.ainvoke({
                 "file_path": str(target), "content": "hello",
@@ -109,7 +110,8 @@ class TestWriteTool:
         target.write_text("old content")
         ct_mod._files_read_by_employee.pop("00010", None)
 
-        with patch.object(ct_mod, "_resolve_employee_path", return_value=target):
+        with patch.object(ct_mod, "_resolve_employee_path", return_value=target), \
+             patch.object(ct_mod, "_resolve_writable_path", return_value=target):
             result = await ct_mod.write.ainvoke({
                 "file_path": str(target), "content": "new",
                 "employee_id": "00010",
