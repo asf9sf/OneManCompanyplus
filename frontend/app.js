@@ -11195,6 +11195,7 @@ class AppController {
     // 项目流程图
     document.getElementById('ws-flow-btn')?.addEventListener('click', () => this._openFlowModal());
     document.getElementById('flow-close-btn')?.addEventListener('click', () => {
+      this._stopWatchdogLive();
       document.getElementById('flow-modal').classList.add('hidden');
     });
     document.getElementById('flow-modal')?.addEventListener('click', (e) => {
@@ -11209,6 +11210,7 @@ class AppController {
         const mode = document.getElementById('flow-runtime-mode');
         if (mode) mode.classList.toggle('hidden', this._flowView !== 'runtime');
         if (this._flowView === 'insight') { this._renderInsight(); return; }
+        this._stopWatchdogLive();
         this._showInsightCanvas(false);
         this._drawFlow();
       });
@@ -11504,6 +11506,110 @@ class AppController {
    * 过程透视：把「员工干了什么 / 卡在哪 / 要你定什么 / 该调什么」摊开成人类可读面板。
    * 数据来自 /api/projects/{pid}/{iter}/transparency（只读，不调 LLM）。
    */
+  // 把 watchdog.nodes 里 processing/holding 的节点渲染成"现在在干什么"
+  _renderWatchdogLive(running) {
+    const list = running || [];
+    if (!list.length) {
+      return '<div class="wg-live-none">当前没有正在执行的任务。任务跑起来后，这里会实时显示它读了什么、改了什么、跑了什么命令。</div>';
+    }
+    // 节点标题常常是整段任务描述，只留第一行，多余的在 tooltip 里看
+    const shortTitle = (raw, fallback) => {
+      const s = String(raw || '').replace(/\s+/g, ' ').trim();
+      if (!s) return this._escHtml(fallback || '');
+      return this._escHtml(s.length > 24 ? s.slice(0, 24) + '…' : s);
+    };
+    return list.map(n => {
+      const all = (n.live || []);
+      // 默认只显示最近 5 条；更早的压进 template，点「还有 N 条」再塞回去。
+      // 阈值必须和 CSS 的 .wg-live-body max-height 配合，否则内容被裁掉却看不到入口。
+      const KEEP = 5;
+      const shown = all.slice(-KEEP);
+      const hidden = all.length - shown.length;
+      const row = e => `<div class="wg-live-row"><span class="wg-live-icon">${e.icon}</span><span>${this._escHtml(e.text || '')}</span></div>`;
+      const items = shown.map(row).join('');
+      const older = hidden > 0 ? all.slice(0, -KEEP).map(row).join('') : '';
+      const full = String(n.title || n.node_id || '').replace(/\s+/g, ' ').trim();
+      return `<div class="wg-live-node" data-node="${this._escHtml(n.node_id || '')}">
+        <div class="wg-live-head">
+          <span class="wg-pulse"></span>
+          <span class="wg-live-title" title="${this._escHtml(full)}">${shortTitle(n.title, n.node_id)}</span>
+          <span class="wg-live-status">${n.status === 'holding' ? '等人拍板' : '正在干'}</span>
+          ${n.issue_count ? `<span class="wg-live-warn">${n.issue_count} 个过程问题</span>` : ''}
+        </div>
+        <div class="wg-live-body">${items || '<div class="wg-live-row wg-live-idle">已开始，还没产生动作</div>'}</div>
+        ${hidden > 0 ? `<template class="wg-live-older">${older}</template><div class="wg-live-more">还有 ${hidden} 条更早的动作，点开看</div>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  // 自动刷新：有任务在跑时每 3 秒只重绘 .wg-live-wrap，不动其他卡片
+  _startWatchdogLive(projectId, iterationId) {
+    const key = `${projectId}/${iterationId}`;
+    if (this._wdLiveTimer && this._wdLiveKey === key) return;
+    this._stopWatchdogLive();
+    this._wdLiveKey = key;
+
+    let fails = 0;
+    this._wdLiveTimer = setInterval(async () => {
+      // 用户切走视图 / 关弹窗就别再请求了
+      if (this._flowView !== 'insight' || !document.body.contains(document.getElementById('flow-insight'))) {
+        this._stopWatchdogLive();
+        return;
+      }
+      try {
+        const url = `/api/projects/${encodeURIComponent(projectId)}/${encodeURIComponent(iterationId)}/watchdog?_t=${Date.now()}`;
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const wd = await resp.json();
+        fails = 0;
+        if (this._flowView !== 'insight') return;
+
+        const running = (wd.nodes || []).filter(n => n.status === 'processing' || n.status === 'holding');
+        const wrap = document.querySelector('#flow-insight .wg-live-wrap');
+        if (wrap) {
+          // 记住用户已经点开过哪些任务，重绘后恢复，别让展开状态被刷新掉
+          const opened = new Set([...wrap.querySelectorAll('.wg-live-node.wg-expanded')]
+            .map(el => el.dataset.node).filter(Boolean));
+          wrap.innerHTML = this._renderWatchdogLive(running);
+          opened.forEach(id => {
+            if (!id) return;
+            const el = wrap.querySelector(`.wg-live-node[data-node="${id}"]`);
+            if (!el) return;
+            const older = el.querySelector('template.wg-live-older');
+            const body = el.querySelector('.wg-live-body');
+            if (older && body) body.insertAdjacentHTML('afterbegin', older.innerHTML);
+            el.classList.add('wg-expanded');
+            older?.remove();
+            el.querySelector('.wg-live-more')?.remove();
+          });
+        }
+
+        const tip = document.getElementById('wg-live-tip');
+        if (tip) {
+          const stamp = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+          tip.textContent = running.length
+            ? `每 3 秒自动刷新 · 最后 ${stamp}`
+            : '任务都跑完了，刷新面板可看完整结论';
+        }
+        // 全部跑完就停表
+        if (!running.length) this._stopWatchdogLive();
+      } catch (e) {
+        fails += 1;
+        const tip = document.getElementById('wg-live-tip');
+        if (tip && fails >= 2) tip.textContent = `刷新失败（${fails} 次），点右上角刷新重试`;
+        if (fails >= 4) this._stopWatchdogLive();
+      }
+    }, 3000);
+  }
+
+  _stopWatchdogLive() {
+    if (this._wdLiveTimer) {
+      clearInterval(this._wdLiveTimer);
+      this._wdLiveTimer = null;
+    }
+    this._wdLiveKey = null;
+  }
+
   async _renderInsight() {
     const box = document.getElementById('flow-insight');
     const svg = document.getElementById('flow-svg');
@@ -11563,13 +11669,67 @@ class AppController {
     const held = data.held_nodes || [];
     const retried = data.retried_nodes || [];
 
+    // --- 过程监护：方向 / 遗漏 / 空转 ---------------------------------------
+    let wd = null;
+    try {
+      const wurl = `/api/projects/${encodeURIComponent(projectId)}/${encodeURIComponent(iterationId)}/watchdog?_t=${Date.now()}`;
+      const wresp = await fetch(wurl);
+      if (wresp.ok) wd = await wresp.json();
+    } catch (e) { /* 监护失败不影响主面板 */ }
+    if (this._flowView !== 'insight') return;
+
+    const wIssues = (wd?.issues || []);
+    const wHigh = wIssues.filter(i => i.severity === 'high');
+    const wMedium = wIssues.filter(i => i.severity === 'medium');
+
+    const sevCls = s => s === 'high' ? 'wg-high' : (s === 'medium' ? 'wg-med' : 'wg-low');
+    const wdCard = (title, tip, list, emptyText) => {
+      const body = list.length
+        ? list.map(i => {
+            const n = (wd.nodes || []).find(x => x.node_id === i.node_id) || {};
+            return `<li class="wg-item">
+              <div class="wg-item-top">
+                <span class="wg-badge ${sevCls(i.severity)}">${i.severity === 'high' ? '要紧' : '留意'}</span>
+                <span class="wg-item-title">${this._escHtml(i.title || '')}</span>
+              </div>
+              <div class="wg-item-detail">${this._escHtml(i.detail || '')}</div>
+              ${i.evidence ? `<div class="wg-item-ev">证据：<code>${this._escHtml(i.evidence)}</code></div>` : ''}
+              ${i.advice ? `<div class="wg-item-advice">怎么办：${this._escHtml(i.advice)}</div>` : ''}
+              <div class="wg-item-meta"><a href="javascript:void 0" class="fi-jump" data-node="${this._escHtml(i.node_id || '')}">${this._escHtml(n.title || i.node_id || '')}</a></div>
+            </li>`;
+          }).join('')
+        : `<li class="wg-item wg-empty">${emptyText}</li>`;
+      return `<section class="fi-card wg-card">
+        <div class="fi-card-head"><span class="fi-card-title">${title}</span><span class="fi-card-tip">${tip}</span></div>
+        <ul class="wg-list">${body}</ul>
+      </section>`;
+    };
+
+    // 正在执行的任务：把工具调用翻译成"它现在在干什么"
+    const running = (wd?.nodes || []).filter(n => n.status === 'processing' || n.status === 'holding');
+    const liveHtml = this._renderWatchdogLive(running);
+
+    const secWatch = `<section class="fi-card wg-card wg-live-card">
+      <div class="fi-card-head"><span class="fi-card-title">⚡ 正在干（实时）</span><span class="fi-card-tip" id="wg-live-tip">员工的每一步动作，边跑边看</span></div>
+      <div class="wg-live-wrap">${liveHtml}</div>
+    </section>`;
+
+    // 有节点在跑就开自动刷新，没有就停掉，避免空转请求
+    if (running.length) {
+      this._startWatchdogLive(projectId, iterationId);
+    } else {
+      this._stopWatchdogLive();
+    }
+
     // --- 顶部结论条 ---------------------------------------------------------
     // 数字口径要和下面的卡片一致，否则"12 个任务卡住了 / 卡点 10"会让人以为算错了
     const verdict = [];
+    if (wHigh.length) verdict.push(`<b class="fi-v-warn">${wHigh.length} 处方向/遗漏问题</b>`);
     if (held.length) verdict.push(`<b class="fi-v-warn">${held.length} 个任务处于挂起状态</b>`);
     if (blockers.length) verdict.push(`<b class="fi-v-warn">${blockers.length} 处卡点</b>`);
     if (decisions.length) verdict.push(`<b class="fi-v-act">${decisions.length} 件事等你拍板</b>`);
     if (retried.length) verdict.push(`<b class="fi-v-warn">${retried.length} 个任务重试过</b>`);
+    if (running.length) verdict.push(`<b class="fi-v-live">${running.length} 个任务正在干</b>`);
     if (!verdict.length) verdict.push('<b class="fi-v-ok">这一轮没有卡点，也没有需要你决策的事</b>');
 
     const head = `<div class="fi-head">
@@ -11648,6 +11808,12 @@ class AppController {
     }).join('');
 
     box.innerHTML = head
+      + secWatch
+      + (wIssues.length
+          ? `<div class="fi-grid">`
+            + wdCard('🎯 过程有问题', '方向跑偏、需求漏做、原地打转', wHigh.concat(wMedium), '没有发现过程问题')
+            + `</div>`
+          : '')
       + `<div class="fi-grid">${secBlockers}${secDecisions}</div>`
       + `<div class="fi-grid fi-grid-1">${secActions}</div>`
       + `<section class="fi-card fi-c-nodes">
@@ -11674,6 +11840,26 @@ class AppController {
         }
       });
     });
+
+    // 实时区「还有 N 条」→ 展开该任务的全部动作。事件委托挂在容器上，
+    // 自动刷新重绘 innerHTML 后依然有效，不会叠加监听。
+    const liveWrap = box.querySelector('.wg-live-wrap');
+    if (liveWrap && !liveWrap.dataset.bound) {
+      liveWrap.dataset.bound = '1';
+      liveWrap.addEventListener('click', (e) => {
+        const more = e.target.closest('.wg-live-more');
+        if (!more) return;
+        const node = more.closest('.wg-live-node');
+        if (!node) return;
+        // 把折叠的更早动作插到最前面，再放开高度
+        const older = node.querySelector('template.wg-live-older');
+        const body = node.querySelector('.wg-live-body');
+        if (older && body) body.insertAdjacentHTML('afterbegin', older.innerHTML);
+        node.classList.add('wg-expanded');
+        older?.remove();
+        more.remove();
+      });
+    }
   }
 
   /** 切回画布视图时恢复 SVG / 详情栏的显示状态。 */
@@ -11683,6 +11869,7 @@ class AppController {
     const detail = document.getElementById('flow-detail');
     const canvas = document.getElementById('flow-canvas');
     if (show === false) {
+      this._stopWatchdogLive();
       if (box) box.classList.add('hidden');
       if (svg) svg.classList.remove('hidden');
       if (detail) detail.classList.remove('hidden');

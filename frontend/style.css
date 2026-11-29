@@ -7631,6 +7631,117 @@ button:disabled, [aria-disabled="true"] {
   text-align: center;
   line-height: 1.8;
 }
+
+/* ===== 过程监护：实时动作流 + 方向判断 ===== */
+.fi-v-live { color: var(--pixel-cyan, #00ddff); }
+
+.wg-card { margin-bottom: 12px; }
+.wg-live-card .fi-card-title { color: var(--pixel-cyan, #00ddff); }
+.wg-live-wrap { padding: 4px 0; max-height: 420px; overflow-y: auto; }
+/* 每个任务默认显示最近 5 条动作（约 5 行），避免一个任务占满区块把别人挤掉 */
+.wg-live-more {
+  font-size: 11px;
+  color: var(--pixel-cyan, #00ddff);
+  cursor: pointer;
+  padding: 0 12px 8px 28px;
+  user-select: none;
+}
+.wg-live-more:hover { text-decoration: underline; }
+.wg-live-none {
+  padding: 16px 12px;
+  font-size: 12px;
+  color: var(--text-dim, #a0a0b0);
+  line-height: 1.8;
+}
+.wg-live-node { border-bottom: 1px dashed var(--border, #2a2a55); }
+.wg-live-node:last-child { border-bottom: none; }
+.wg-live-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 4px;
+  flex-wrap: wrap;
+}
+.wg-live-title {
+  font-size: 12.5px;
+  color: var(--text-bright, #fff);
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wg-live-status { font-size: 11px; color: var(--pixel-cyan, #00ddff); }
+.wg-live-warn { font-size: 11px; color: var(--pixel-yellow, #ffd700); }
+/* 呼吸点：表示"正在跑"，纯 CSS 不占性能 */
+.wg-pulse {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--pixel-green, #00ff88);
+  flex: none;
+  animation: wg-pulse 1.4s ease-in-out infinite;
+}
+@keyframes wg-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+.wg-live-body {
+  padding: 0 12px 10px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 118px;
+  overflow: hidden;
+  position: relative;
+}
+/* 点开「还有 N 条」后放开高度 */
+.wg-live-node.wg-expanded .wg-live-body { max-height: none; }
+.wg-live-row {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim, #a0a0b0);
+  line-height: 1.85;
+  word-break: break-word;
+}
+.wg-live-icon { flex: none; width: 16px; text-align: center; }
+.wg-live-idle { color: var(--text-dim, #a0a0b0); font-style: italic; }
+
+.wg-list { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow-y: auto; }
+.wg-item { padding: 10px 12px; border-bottom: 1px dashed var(--border, #2a2a55); }
+.wg-item:last-child { border-bottom: none; }
+.wg-item-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.wg-item-title { font-size: 13px; color: var(--text-bright, #fff); }
+.wg-badge { font-size: 11px; padding: 0 6px; border: 1px solid; flex: none; }
+.wg-high { color: #ff8a8a; border-color: #a33; }
+.wg-med  { color: var(--pixel-yellow, #ffd700); border-color: #8a6d00; }
+.wg-low  { color: var(--text-dim, #a0a0b0); border-color: var(--border, #2a2a55); }
+.wg-item-detail {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-dim, #a0a0b0);
+  line-height: 1.75;
+  word-break: break-word;
+}
+.wg-item-ev {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-dim, #a0a0b0);
+  line-height: 1.7;
+  word-break: break-word;
+}
+.wg-item-ev code {
+  background: var(--bg-main, #101020);
+  border: 1px solid var(--border, #2a2a55);
+  padding: 1px 5px;
+  color: #c4a0ff;
+}
+.wg-item-advice {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--pixel-green, #00ff88);
+  line-height: 1.7;
+}
+.wg-item-meta { margin-top: 6px; font-size: 11px; }
+.wg-empty { color: var(--text-dim, #a0a0b0); font-size: 12px; padding: 18px 12px; text-align: center; }
 .flow-mode-btn {
   background: none;
   border: 1px solid var(--border, #2a2a55);

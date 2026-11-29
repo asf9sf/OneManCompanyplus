@@ -4096,6 +4096,86 @@ async def get_node_execution_logs(node_id: str):
     return logs
 
 
+@router.get("/api/projects/{project_id}/{iteration_id}/watchdog")
+async def get_project_watchdog(project_id: str, iteration_id: str) -> dict:
+    """过程监护：判断每个节点在执行中「方向对不对、有没有漏东西、是否在空转」。
+
+    只读，不调 LLM。与 /transparency 的区别：
+    - transparency：任务结束后，从长汇报里提取卡点/决策/建议；
+    - watchdog：任务进行中，从执行轨迹里识别方向跑偏与遗漏，便于及时介入。
+    """
+    import re as _re
+
+    import yaml as _yaml
+
+    from onemancompany.core.config import PROJECTS_DIR, TASK_TREE_FILENAME
+    from onemancompany.core.watchdog import analyze_node, stream_events
+
+    proj_dir = Path(PROJECTS_DIR) / project_id / "iterations" / iteration_id
+    tree_path = proj_dir / TASK_TREE_FILENAME
+    if not tree_path.exists():
+        raise HTTPException(status_code=404, detail=f"任务树不存在: {project_id}/{iteration_id}")
+
+    try:
+        tree = _yaml.safe_load(read_text_utf(tree_path)) or {}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="任务树解析失败") from exc
+
+    nodes = tree.get("nodes") or {}
+    nodes = list(nodes.values()) if isinstance(nodes, dict) else list(nodes)
+
+    results = []
+    for n in nodes:
+        nid = str(n.get("id") or "")
+        if not nid:
+            continue
+        # 每个节点只用自己的任务描述判断，不能用项目总需求
+        req = ""
+        yf = proj_dir / "nodes" / f"{nid}.yaml"
+        if yf.exists():
+            try:
+                d = _yaml.safe_load(read_text_utf(yf)) or {}
+                req = str(d.get("description") or "")
+            except Exception:
+                pass
+        if not req:
+            req = str(n.get("description_preview") or "")
+        try:
+            r = analyze_node(proj_dir, nid, req)
+        except Exception as exc:
+            logger.debug("[watchdog] 跳过 {}: {}", nid, exc)
+            continue
+        if not r.get("has_process") and not r.get("issues"):
+            continue
+        r["title"] = n.get("title") or n.get("description_preview", "")[:50] or nid
+        r["status"] = n.get("status") or ""
+        r["employee_id"] = n.get("employee_id") or ""
+        r["issue_count"] = len(r.get("issues") or [])
+        # 执行中的节点附带"正在干什么"，让过程可读而非只看工具名
+        if r["status"] in ("processing", "holding") or not r.get("issues"):
+            try:
+                r["live"] = stream_events(proj_dir, nid, limit=40)
+            except Exception:
+                r["live"] = []
+        results.append(r)
+
+    all_issues = [i for r in results for i in r.get("issues", [])]
+    all_issues.sort(key=lambda x: {"high": 0, "medium": 1, "low": 2}.get(x.get("severity", "low"), 3))
+
+    return {
+        "project_id": project_id,
+        "iteration_id": iteration_id,
+        "node_count": len(results),
+        "issues": all_issues,
+        "counts": {
+            "high": sum(1 for i in all_issues if i["severity"] == "high"),
+            "medium": sum(1 for i in all_issues if i["severity"] == "medium"),
+            "nodes_with_issues": len({i.get("node_id") for i in all_issues}),
+        },
+        "nodes": results,
+    }
+
+
 @router.get("/api/projects/{project_id}/{iteration_id}/transparency")
 async def get_project_transparency(project_id: str, iteration_id: str) -> dict:
     """过程透视：把员工埋在长文本里的卡点 / 决策点 / 建议提取成结构化信号。
