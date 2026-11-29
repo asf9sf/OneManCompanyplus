@@ -179,6 +179,7 @@
         <button class="flow-tab flow-tab-active" data-view="tree">任务树</button>
         <button class="flow-tab" data-view="runtime">运行逻辑</button>
         <button class="flow-tab" data-view="arch">项目架构</button>
+        <button class="flow-tab" data-view="insight" title="谁卡住了、要你定什么、该调什么">过程透视</button>
         <span id="flow-runtime-mode" class="flow-runtime-mode hidden">
           <button class="flow-mode-btn flow-mode-active" data-mode="deps">任务依赖</button>
           <button class="flow-mode-btn" data-mode="calls">代码调用</button>
@@ -194,6 +195,7 @@
         <div id="flow-canvas" class="flow-canvas">
           <div id="flow-loading" class="flow-loading">正在加载项目任务树…</div>
           <svg id="flow-svg" class="flow-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+          <div id="flow-insight" class="flow-insight hidden"></div>
         </div>
         <aside id="flow-detail" class="flow-detail">
           <div class="flow-detail-empty">点击流程图中的节点查看详情</div>

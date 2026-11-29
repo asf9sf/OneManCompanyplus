@@ -4096,6 +4096,55 @@ async def get_node_execution_logs(node_id: str):
     return logs
 
 
+@router.get("/api/projects/{project_id}/{iteration_id}/transparency")
+async def get_project_transparency(project_id: str, iteration_id: str) -> dict:
+    """过程透视：把员工埋在长文本里的卡点 / 决策点 / 建议提取成结构化信号。
+
+    只读，不改变任何任务状态，不调用 LLM。
+    用于回答用户最关心的三件事：卡在哪、要我定什么、我该调什么。
+    """
+    import yaml as _yaml
+
+    from onemancompany.core.config import PROJECTS_DIR, TASK_TREE_FILENAME
+    from onemancompany.core.transparency import build_report
+
+    proj_dir = Path(PROJECTS_DIR) / project_id / "iterations" / iteration_id
+    tree_path = proj_dir / TASK_TREE_FILENAME
+    if not tree_path.exists():
+        raise HTTPException(status_code=404, detail=f"任务树不存在: {project_id}/{iteration_id}")
+
+    try:
+        tree = _yaml.safe_load(read_text_utf(tree_path)) or {}
+    except Exception as exc:
+        logger.warning("[transparency] 解析任务树失败 {}: {}", tree_path, exc)
+        raise HTTPException(status_code=500, detail="任务树解析失败") from exc
+
+    # 逐个节点读取长文本（只读 nodes/<id>.yaml）
+    node_texts: dict[str, dict] = {}
+    nodes_dir = proj_dir / "nodes"
+    if nodes_dir.is_dir():
+        for f in nodes_dir.glob("*.yaml"):
+            try:
+                node_texts[f.stem] = _yaml.safe_load(read_text_utf(f)) or {}
+            except Exception as exc:
+                logger.debug("[transparency] 跳过无法解析的节点文件 {}: {}", f.name, exc)
+
+    try:
+        report = build_report(tree, node_texts)
+    except Exception as exc:
+        logger.exception("[transparency] 生成过程透视失败 {}/{}", project_id, iteration_id)
+        raise HTTPException(status_code=500, detail=f"生成失败: {exc}") from exc
+
+    logger.info(
+        "[transparency] {}/{} → {} 节点, 卡点 {}, 决策 {}, 建议 {}",
+        project_id, iteration_id, report["node_count"],
+        report["signals"]["counts"]["blocker"],
+        report["signals"]["counts"]["decision"],
+        report["signals"]["counts"]["action"],
+    )
+    return report
+
+
 @router.post("/api/employees/{employee_id}/avatar")
 async def upload_avatar(employee_id: str, request: Request) -> dict:
     """Upload an avatar image for an employee."""

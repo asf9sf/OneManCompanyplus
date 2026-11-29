@@ -11208,6 +11208,8 @@ class AppController {
         });
         const mode = document.getElementById('flow-runtime-mode');
         if (mode) mode.classList.toggle('hidden', this._flowView !== 'runtime');
+        if (this._flowView === 'insight') { this._renderInsight(); return; }
+        this._showInsightCanvas(false);
         this._drawFlow();
       });
     });
@@ -11224,6 +11226,8 @@ class AppController {
     document.getElementById('flow-zoom-out')?.addEventListener('click', () => this._flowZoomBy(0.8));
     document.getElementById('flow-fit')?.addEventListener('click', () => this._flowFit());
     document.getElementById('flow-refresh-btn')?.addEventListener('click', async () => {
+      // 透视视图只读原文，刷新不需要重算代码图
+      if (this._flowView === 'insight') { this._renderInsight(); return; }
       // 手动刷新：强制重新分析（会消耗模型 token），随后重开弹窗
       if (this._wsProjectId) await this._autoEnrichFlowGraph(this._wsProjectId, { force: true });
       this._openFlowModal();
@@ -11496,6 +11500,200 @@ class AppController {
     if (legend) legend.innerHTML = '';
   }
 
+  /**
+   * 过程透视：把「员工干了什么 / 卡在哪 / 要你定什么 / 该调什么」摊开成人类可读面板。
+   * 数据来自 /api/projects/{pid}/{iter}/transparency（只读，不调 LLM）。
+   */
+  async _renderInsight() {
+    const box = document.getElementById('flow-insight');
+    const svg = document.getElementById('flow-svg');
+    const canvas = document.getElementById('flow-canvas');
+    const loading = document.getElementById('flow-loading');
+    const detail = document.getElementById('flow-detail');
+    const legend = document.getElementById('flow-legend');
+    if (!box) return;
+
+    // 透视是 DOM 面板，不是画布：藏掉 SVG 与右侧详情栏，避免两套东西打架
+    if (svg) svg.classList.add('hidden');
+    if (detail) detail.classList.add('hidden');
+    if (legend) legend.innerHTML = '';
+    if (canvas) {
+      canvas.style.cursor = 'default';
+      canvas.style.overflowY = 'auto';
+      canvas.style.touchAction = 'auto';
+      canvas.classList.remove('flow-dragging');
+    }
+    box.classList.remove('hidden');
+    if (loading) loading.style.display = 'none';
+    box.innerHTML = '<div class="fi-loading">正在梳理这轮任务的过程…</div>';
+
+    if (!this._wsProjectId) {
+      box.innerHTML = '<div class="fi-empty">请先在左侧选择一个项目</div>';
+      return;
+    }
+    const [projectId, iterationId] = String(this._wsProjectId).split('/');
+    if (!iterationId) {
+      box.innerHTML = '<div class="fi-empty">这个项目还没有迭代记录，跑过一轮之后这里就会显示过程</div>';
+      return;
+    }
+
+    let data;
+    try {
+      const url = `/api/projects/${encodeURIComponent(projectId)}/${encodeURIComponent(iterationId)}/transparency?_t=${Date.now()}`;
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        let msg = `HTTP ${resp.status}`;
+        try { const j = await resp.json(); if (j?.detail) msg = j.detail; } catch (e) { /* 非 JSON 响应 */ }
+        throw new Error(msg);
+      }
+      data = await resp.json();
+    } catch (err) {
+      box.innerHTML = `<div class="fi-empty fi-err">过程数据读取失败：${this._escHtml(String(err.message || err))}</div>`;
+      return;
+    }
+
+    // 用户切走标签后丢弃过期结果，避免覆盖新视图
+    if (this._flowView !== 'insight') return;
+
+    const stMap = new Map((data.nodes || []).map(n => [n.node_id, n]));
+    const sig = data.signals || {};
+    const blockers = sig.blockers || [];
+    const decisions = sig.decisions || [];
+    const actions = sig.actions || [];
+    const held = data.held_nodes || [];
+    const retried = data.retried_nodes || [];
+
+    // --- 顶部结论条 ---------------------------------------------------------
+    // 数字口径要和下面的卡片一致，否则"12 个任务卡住了 / 卡点 10"会让人以为算错了
+    const verdict = [];
+    if (held.length) verdict.push(`<b class="fi-v-warn">${held.length} 个任务处于挂起状态</b>`);
+    if (blockers.length) verdict.push(`<b class="fi-v-warn">${blockers.length} 处卡点</b>`);
+    if (decisions.length) verdict.push(`<b class="fi-v-act">${decisions.length} 件事等你拍板</b>`);
+    if (retried.length) verdict.push(`<b class="fi-v-warn">${retried.length} 个任务重试过</b>`);
+    if (!verdict.length) verdict.push('<b class="fi-v-ok">这一轮没有卡点，也没有需要你决策的事</b>');
+
+    const head = `<div class="fi-head">
+      <div class="fi-headline">${verdict.join('，')}</div>
+      <div class="fi-stats">
+        <span>${data.node_count || 0} 个任务</span>
+        <span>花费 $${(data.total_cost_usd || 0).toFixed(4)}</span>
+        <span>卡点 ${blockers.length}</span>
+        <span>待决策 ${decisions.length}</span>
+        <span>建议 ${actions.length}</span>
+      </div>
+    </div>`;
+
+    // --- 三个信号区 ---------------------------------------------------------
+    const signalCard = (title, tip, list, cls, emptyText) => {
+      const items = list.length
+        ? list.map(s => {
+            const n = stMap.get(s.node_id) || {};
+            const who = s.employee_id || n.employee_id || '';
+            const tagSrc = s.source ? `<span class="fi-tag">出自${this._escHtml(s.source)}</span>` : '';
+            return `<li class="fi-item">
+              <div class="fi-item-text">${this._escHtml(s.text || '')}</div>
+              <div class="fi-item-meta">${tagSrc}<a href="javascript:void 0" class="fi-jump" data-node="${this._escHtml(s.node_id || '')}">${this._escHtml(n.title || s.node_title || s.node_id || '')}</a>${who ? ' · ' + this._escHtml(String(who)) : ''}</div>
+            </li>`;
+          }).join('')
+        : `<li class="fi-item fi-item-empty">${emptyText}</li>`;
+      return `<section class="fi-card ${cls}">
+        <div class="fi-card-head"><span class="fi-card-title">${title}</span><span class="fi-card-tip">${tip}</span></div>
+        <ul class="fi-list">${items}</ul>
+      </section>`;
+    };
+
+    const secBlockers = signalCard(
+      '🚧 卡在哪', '这些句子是员工汇报里提到的失败、超时、被拦截', blockers, 'fi-c-blocker',
+      '没有发现卡点',
+    );
+    const secDecisions = signalCard(
+      '✋ 要你定什么', '员工在等你拍板，不定就推进不下去', decisions, 'fi-c-decision',
+      '没有需要你决策的事项，可以放心让它继续跑',
+    );
+    const secActions = signalCard(
+      '🔧 该调什么', '员工自己提的建议、可优化的阈值与流程', actions, 'fi-c-action',
+      '暂时没有改进建议',
+    );
+
+    // --- 任务明细 -----------------------------------------------------------
+    // 排序目标：真正需要人看的排最前。已取消的历史节点不该占住版面。
+    const rank = n => {
+      if (n.status === 'failed' || n.status === 'blocked') return 0;
+      if (n.hold_reason) return 1;
+      if (n.has_blocker || n.retry_count || n.stall_retry_count) return 2;
+      if (n.status === 'cancelled') return 9;
+      if (n.status === 'completed' || n.status === 'accepted' || n.status === 'finished') return 8;
+      return 3;
+    };
+    const ordered = (data.nodes || []).slice().sort((a, b) => {
+      const d = rank(a) - rank(b);
+      return d !== 0 ? d : Number(b.cost_usd || 0) - Number(a.cost_usd || 0);
+    });
+    const rows = ordered.map(n => {
+      const st = this._flowStatus(n.status);
+      const flags = [];
+      if (n.hold_reason) flags.push(`<span class="fi-flag fi-flag-hold">挂起：${this._escHtml(n.hold_reason)}</span>`);
+      if (n.retry_count) flags.push(`<span class="fi-flag fi-flag-retry">重试 ${n.retry_count} 次</span>`);
+      if (n.stall_retry_count) flags.push(`<span class="fi-flag fi-flag-retry">停滞重试 ${n.stall_retry_count} 次</span>`);
+      return `<div class="fi-node" data-node="${this._escHtml(n.node_id)}">
+        <div class="fi-node-top">
+          <span class="fi-node-dot" style="background:${st.color}"></span>
+          <span class="fi-node-title">${this._escHtml(n.title || n.node_id)}</span>
+          <span class="fi-node-status" style="color:${st.color}">${this._escHtml(st.label)}</span>
+          ${n.cost_usd ? `<span class="fi-node-cost">$${Number(n.cost_usd).toFixed(4)}</span>` : ''}
+        </div>
+        <div class="fi-node-sum">${this._escHtml(n.summary || '')}</div>
+        ${flags.length ? `<div class="fi-node-flags">${flags.join('')}</div>` : ''}
+      </div>`;
+    }).join('');
+
+    box.innerHTML = head
+      + `<div class="fi-grid">${secBlockers}${secDecisions}</div>`
+      + `<div class="fi-grid fi-grid-1">${secActions}</div>`
+      + `<section class="fi-card fi-c-nodes">
+          <div class="fi-card-head"><span class="fi-card-title">📋 这轮任务都干了什么</span><span class="fi-card-tip">卡住和未完成的排在最前，点标题看原文</span></div>
+          <div class="fi-nodes">${rows || '<div class="fi-item-empty">没有任务节点</div>'}</div>
+        </section>
+        <div class="fi-foot">数据只读自任务树与员工汇报原文，不额外调用模型，可以随时刷新。</div>`;
+
+    // 点节点标题 → 切回任务树视图并选中该节点，看完整原文
+    box.querySelectorAll('.fi-jump, .fi-node-title').forEach(el => {
+      el.addEventListener('click', () => {
+        const id = el.dataset.node || el.closest('.fi-node')?.dataset.node;
+        if (!id) return;
+        this._flowView = 'tree';
+        document.querySelectorAll('.flow-tab').forEach(b => b.classList.toggle('flow-tab-active', b.dataset.view === 'tree'));
+        this._flowSelected = id;
+        this._showInsightCanvas(false);
+        if (this._flowData?.nodes?.length) {
+          this._drawFlow();
+          const n = (this._flowData.nodes || []).find(x => x.id === id);
+          if (n) this._flowRenderDetail(n);
+        } else {
+          this._openFlowModal();
+        }
+      });
+    });
+  }
+
+  /** 切回画布视图时恢复 SVG / 详情栏的显示状态。 */
+  _showInsightCanvas(show) {
+    const box = document.getElementById('flow-insight');
+    const svg = document.getElementById('flow-svg');
+    const detail = document.getElementById('flow-detail');
+    const canvas = document.getElementById('flow-canvas');
+    if (show === false) {
+      if (box) box.classList.add('hidden');
+      if (svg) svg.classList.remove('hidden');
+      if (detail) detail.classList.remove('hidden');
+      if (canvas) {
+        canvas.style.overflowY = '';
+        canvas.style.touchAction = '';
+        canvas.style.cursor = 'grab';
+      }
+    }
+  }
+
   async _openFlowModal() {
     if (!this._wsProjectId) {
       alert('请先在左侧选择一个项目，再查看流程图');
@@ -11690,6 +11888,8 @@ class AppController {
   }
 
   _drawFlow() {
+    // 透视视图是 DOM 面板，画布与图例都该让位；异步加载回来时不要把它覆盖掉
+    if (this._flowView === 'insight') return;
     const svg = document.getElementById('flow-svg');
     if (!svg || !this._flowData) return;
     // 清掉空状态时写死的高度，恢复 100% 无限画布

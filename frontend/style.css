@@ -7386,6 +7386,8 @@ button:disabled, [aria-disabled="true"] {
   font-size: var(--text-body, 9px);
 }
 .flow-svg { display: block; width: 100%; height: 100%; }
+.flow-svg.hidden { display: none; }
+.flow-detail.hidden { display: none; }
 .flow-error {
   color: var(--pixel-red, #ff5555);
   padding: 20px;
@@ -7440,6 +7442,7 @@ button:disabled, [aria-disabled="true"] {
   color: var(--text-dim, #a0a0b0);
   flex: none;
 }
+.flow-legend:empty { display: none; }
 .flow-legend .lg-item { display: inline-flex; align-items: center; gap: 4px; }
 .flow-legend .lg-logic {
   color: var(--pixel-cyan, #00ddff);
@@ -7493,6 +7496,141 @@ button:disabled, [aria-disabled="true"] {
 }
 .flow-runtime-mode { display: inline-flex; gap: 0; margin-left: 8px; }
 .flow-runtime-mode.hidden { display: none; }
+
+/* ===== 过程透视（DOM 面板，非画布） ===== */
+/* 这是阅读型面板：员工汇报原文很长，用像素字体 + 7px 会把中文压得看不清，
+   因此单独指定中文无衬线字体与更大的字号层级。 */
+.flow-insight {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 14px 16px 24px;
+  background: var(--bg-main, #101020);
+  cursor: default;
+  user-select: text;
+  font-family: 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.flow-insight.hidden { display: none; }
+.fi-loading, .fi-empty {
+  color: var(--text-dim, #a0a0b0);
+  font-size: 12px;
+  padding: 28px 8px;
+  text-align: center;
+  line-height: 1.9;
+}
+.fi-empty.fi-err { color: var(--pixel-red, #ff5555); }
+
+.fi-head {
+  border: 2px solid var(--border, #2a2a55);
+  background: var(--bg-panel-alt, #1a1a33);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+.fi-headline {
+  font-size: 14px;
+  color: var(--text-bright, #fff);
+  line-height: 1.7;
+  margin-bottom: 9px;
+}
+.fi-v-warn { color: var(--pixel-red, #ff5555); }
+.fi-v-act  { color: var(--pixel-yellow, #ffd700); }
+.fi-v-ok   { color: var(--pixel-green, #00ff88); }
+.fi-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 11px;
+  color: var(--text-dim, #a0a0b0);
+}
+
+/* 两张卡并排时高度各自独立，避免空卡片被拉成一大块灰 */
+.fi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; align-items: start; }
+.fi-grid-1 { grid-template-columns: 1fr; }
+@media (max-width: 900px) { .fi-grid { grid-template-columns: 1fr; } }
+
+.fi-card {
+  border: 2px solid var(--border, #2a2a55);
+  background: var(--bg-panel-alt, #1a1a33);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fi-card-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border, #2a2a55);
+  flex: none;
+}
+.fi-card-title { font-size: 13px; color: var(--pixel-cyan, #00ddff); flex: none; }
+.fi-card-tip { font-size: 11px; color: var(--text-dim, #a0a0b0); line-height: 1.6; }
+.fi-c-blocker .fi-card-title { color: #ff8a8a; }
+.fi-c-decision .fi-card-title { color: var(--pixel-yellow, #ffd700); }
+.fi-c-action .fi-card-title { color: var(--pixel-green, #00ff88); }
+
+.fi-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
+.fi-item { padding: 9px 12px; border-bottom: 1px dashed var(--border, #2a2a55); }
+.fi-item:last-child { border-bottom: none; }
+.fi-item-text {
+  font-size: 12px;
+  color: var(--text-bright, #fff);
+  line-height: 1.75;
+  word-break: break-word;
+}
+.fi-item-meta {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-dim, #a0a0b0);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.fi-tag {
+  border: 1px solid var(--border, #2a2a55);
+  padding: 0 5px;
+  color: var(--text-dim, #a0a0b0);
+}
+.fi-jump { color: var(--pixel-cyan, #00ddff); text-decoration: none; cursor: pointer; }
+.fi-jump:hover { text-decoration: underline; }
+.fi-item-empty { color: var(--text-dim, #a0a0b0); font-size: 12px; padding: 18px 12px; text-align: center; }
+
+.fi-nodes { display: flex; flex-direction: column; }
+.fi-node { padding: 10px 12px; border-bottom: 1px dashed var(--border, #2a2a55); }
+.fi-node:last-child { border-bottom: none; }
+.fi-node-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fi-node-dot { width: 9px; height: 9px; flex: none; }
+.fi-node-title {
+  font-size: 13px;
+  color: var(--text-bright, #fff);
+  cursor: pointer;
+  word-break: break-word;
+}
+.fi-node-title:hover { color: var(--pixel-cyan, #00ddff); }
+.fi-node-status { font-size: 11px; margin-left: auto; flex: none; }
+.fi-node-cost { font-size: 11px; color: var(--text-dim, #a0a0b0); flex: none; }
+.fi-node-sum {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-dim, #a0a0b0);
+  line-height: 1.75;
+  word-break: break-word;
+}
+.fi-node-flags { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 7px; }
+.fi-flag { font-size: 11px; padding: 1px 6px; border: 1px solid; }
+.fi-flag-hold { color: #c4a0ff; border-color: #6b46c1; }
+.fi-flag-retry { color: var(--pixel-yellow, #ffd700); border-color: #8a6d00; }
+.fi-foot {
+  margin-top: 12px;
+  font-size: 11px;
+  color: var(--text-dim, #a0a0b0);
+  text-align: center;
+  line-height: 1.8;
+}
 .flow-mode-btn {
   background: none;
   border: 1px solid var(--border, #2a2a55);
