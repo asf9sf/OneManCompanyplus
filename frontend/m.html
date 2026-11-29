@@ -293,6 +293,78 @@
   .fl-t { flex: none; font-size: 11px; color: var(--dim2); }
   .fl-note { font-size: 12px; color: var(--dim2); padding: 6px 0; }
 
+  /* ===== 过程透视（手机端） ===== */
+  .wd-sec { margin: 10px 0 2px; }
+  .wd-h {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 12px; color: var(--dim); padding: 4px 0 6px;
+  }
+  .wd-h b { font-weight: 600; color: var(--text); }
+  .wd-h .wd-n { margin-left: auto; color: var(--dim2); font-size: 11px; }
+  .wd-issue {
+    background: rgba(255,95,87,.09); border: 1px solid rgba(255,95,87,.3);
+    border-radius: 10px; padding: 9px 10px; margin-bottom: 7px;
+  }
+  .wd-issue.mid {
+    background: rgba(242,181,68,.09); border-color: rgba(242,181,68,.32);
+  }
+  .wd-issue-t {
+    font-size: 12.5px; font-weight: 600; color: #ffb4af;
+    line-height: 1.45; margin-bottom: 3px;
+  }
+  .wd-issue-n {
+    font-size: 10.5px; font-weight: 500; color: #ffb4af; opacity: .75;
+    background: rgba(255,95,87,.16); padding: 1px 5px; border-radius: 4px;
+    margin-left: 6px; vertical-align: 1px;
+  }
+  .wd-issue.mid .wd-issue-n { color: #ffd88a; background: rgba(242,181,68,.16); }
+  .wd-issue.mid .wd-issue-t { color: #ffd88a; }
+  .wd-issue-d { font-size: 11.5px; color: var(--dim); line-height: 1.6; }
+  .wd-issue-a {
+    font-size: 11.5px; color: var(--cyan); line-height: 1.6; margin-top: 4px;
+    padding-top: 4px; border-top: 1px dashed rgba(255,255,255,.08);
+  }
+  .wd-node {
+    background: var(--card2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 10px; margin-bottom: 7px;
+  }
+  .wd-node.run { border-color: rgba(79,209,224,.38); }
+  .wd-node-h {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
+  }
+  .wd-node-t {
+    flex: 1; min-width: 0; font-size: 12.5px; color: #dfe7f2;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .wd-tag {
+    flex: none; font-size: 10.5px; padding: 1px 6px; border-radius: 5px;
+    background: rgba(136,148,168,.16); color: var(--dim);
+  }
+  .wd-tag.run { background: rgba(56,211,159,.16); color: #7ce8c3; }
+  .wd-tag.wait { background: rgba(242,181,68,.16); color: #ffd88a; }
+  .wd-row {
+    display: flex; gap: 6px; font-size: 11.5px; color: #b6c2d3;
+    line-height: 1.75; word-break: break-all;
+  }
+  .wd-row .wd-i { flex: none; opacity: .85; }
+  .wd-row .wd-x { flex: 1; min-width: 0; }
+  .wd-more {
+    font-size: 11px; color: var(--cyan); padding: 3px 0 0 18px;
+  }
+  .wd-live-tip {
+    font-size: 11px; color: var(--dim2); padding: 5px 0 2px;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .wd-dot {
+    width: 5px; height: 5px; border-radius: 50%; background: var(--green);
+    box-shadow: 0 0 0 0 rgba(56,211,159,.7); animation: wdpulse 1.8s infinite;
+  }
+  @keyframes wdpulse {
+    0% { box-shadow: 0 0 0 0 rgba(56,211,159,.55); }
+    70% { box-shadow: 0 0 0 6px rgba(56,211,159,0); }
+    100% { box-shadow: 0 0 0 0 rgba(56,211,159,0); }
+  }
+
   /* 审批 */
   .ap {
     background: var(--card); border: 1px solid rgba(242,181,68,.35);
@@ -573,6 +645,8 @@
     view: 'home',
     openProj: {},
     projDetail: {},
+    watchdog: {},
+    wdTimer: null,
     deciding: {},
     compose: null,
     teamAll: false,
@@ -1081,10 +1155,14 @@
 
   function projBody(p, detail) {
     if (!detail) return '<div class="fl-note">读取中…</div>';
+    var wd = S.watchdog[p.project_id];
+    var wdHtml = watchdogBlock(p, wd);
     var files = detail.files || [];
-    if (!files.length) return '<div class="fl-note">这一轮还没有产出文件</div>';
+    if (!files.length) {
+      return wdHtml + (wdHtml ? '' : '') + '<div class="fl-note">这一轮还没有产出文件</div>';
+    }
     var shown = files.slice(-10).reverse();
-    return '<div class="fl-note">最近产出（' + files.length + ' 个）</div>' + shown.map(function (f) {
+    return wdHtml + '<div class="fl-note">最近产出（' + files.length + ' 个）</div>' + shown.map(function (f) {
       var name = typeof f === 'string' ? f : (f.path || f.name || '');
       var ext = (name.split('.').pop() || '').toLowerCase();
       var ico = /^(html|htm)$/.test(ext) ? '&#127760;'
@@ -1100,12 +1178,178 @@
     }).join('');
   }
 
+  // ---------- 过程透视 ----------
+  /** 把 watchdog 数据渲染成"过程有问题 / 正在干"两块 */
+  function watchdogBlock(p, wd) {
+    if (!wd) return '';
+    if (wd.error) {
+      return '<div class="wd-sec"><div class="fl-note">过程数据读不到：' + esc(wd.error) + '</div></div>';
+    }
+    var nodes = wd.nodes || [];
+    var issues = [];
+    var running = [];
+    nodes.forEach(function (n) {
+      (n.issues || []).forEach(function (it) {
+        issues.push({ it: it, n: n });
+      });
+      if (n.status === 'processing' || n.status === 'holding') running.push(n);
+    });
+
+    var out = '';
+
+    // 上半区：过程有问题
+    if (issues.length) {
+      // 同一个问题可能在多个任务里都出现，手机屏小，合并成一条
+      var byTitle = {};
+      var order = [];
+      issues.forEach(function (x) {
+        var t = (x.it.title || '过程异常').trim();
+        if (!byTitle[t]) {
+          byTitle[t] = { it: x.it, n: 0, detail: '' };
+          order.push(t);
+        }
+        byTitle[t].n += 1;
+        var d = String(x.it.detail || '');
+        if (d.length > byTitle[t].detail.length) byTitle[t].detail = d;   // 留信息量最大的那条
+      });
+      // 严重的排前面
+      order.sort(function (a, b) {
+        var ra = byTitle[a].it.severity === 'high' ? 0 : 1;
+        var rb = byTitle[b].it.severity === 'high' ? 0 : 1;
+        return ra - rb;
+      });
+
+      out += '<div class="wd-sec">' +
+        '<div class="wd-h"><span>&#127919;</span><b>过程有问题</b>' +
+        '<span class="wd-n">' + order.length + ' 类' +
+          (issues.length > order.length ? ' / ' + issues.length + ' 处' : '') + '</span></div>';
+      out += order.slice(0, 6).map(function (t) {
+        var g = byTitle[t];
+        var it = g.it;
+        var mid = it.severity !== 'high';
+        return '<div class="wd-issue' + (mid ? ' mid' : '') + '">' +
+          '<div class="wd-issue-t">' + esc(t) +
+            (g.n > 1 ? '<span class="wd-issue-n">' + g.n + ' 处</span>' : '') + '</div>' +
+          (g.detail ? '<div class="wd-issue-d">' + esc(g.detail) + '</div>' : '') +
+          (it.advice ? '<div class="wd-issue-a">&#128161; ' + esc(it.advice) + '</div>' : '') +
+        '</div>';
+      }).join('');
+      if (order.length > 6) {
+        out += '<div class="fl-note">还有 ' + (order.length - 6) + ' 类，在电脑端看完整结论</div>';
+      }
+      out += '</div>';
+    }
+
+    // 下半区：正在干
+    if (running.length) {
+      out += '<div class="wd-sec">' +
+        '<div class="wd-h"><span>&#9889;</span><b>正在干</b>' +
+        '<span class="wd-n">' + running.length + ' 个任务</span></div>';
+      out += running.map(function (n) {
+        var all = n.live || [];
+        var KEEP = 4;
+        var shown = all.slice(-KEEP);
+        var hidden = all.length - shown.length;
+        var holding = n.status === 'holding';
+        var full = String(n.title || n.node_id || '').replace(/\s+/g, ' ').trim();
+        var short = full.length > 30 ? full.slice(0, 30) + '…' : full;
+        var body = shown.map(function (e) {
+          return '<div class="wd-row"><span class="wd-i">' + esc(e.icon || '·') + '</span>' +
+            '<span class="wd-x">' + esc(e.text || '') + '</span></div>';
+        }).join('') || '<div class="wd-row"><span class="wd-x" style="color:var(--dim2)">已开始，还没产生动作</span></div>';
+        return '<div class="wd-node run">' +
+          '<div class="wd-node-h">' +
+            '<span class="wd-dot"></span>' +
+            '<span class="wd-node-t" title="' + esc(full) + '">' + esc(short) + '</span>' +
+            '<span class="wd-tag ' + (holding ? 'wait' : 'run') + '">' +
+              (holding ? '等人拍板' : '正在干') + '</span>' +
+          '</div>' +
+          body +
+          (hidden > 0 ? '<div class="wd-more">+' + hidden + ' 条更早的动作</div>' : '') +
+        '</div>';
+      }).join('');
+      out += '</div>';
+    }
+
+    // 都没命中：给一句"看着正常"，避免用户以为没数据
+    if (!issues.length && !running.length) {
+      var doneCnt = nodes.filter(function (n) { return n.status === 'finished'; }).length;
+      if (nodes.length) {
+        out += '<div class="wd-sec"><div class="wd-live-tip">' +
+          '<span class="wd-dot" style="background:var(--dim2);animation:none"></span>' +
+          '过程没有发现问题' + (doneCnt ? '（' + doneCnt + ' 个任务已结束）' : '') +
+        '</div></div>';
+      }
+    } else if (running.length) {
+      out += '<div class="wd-live-tip"><span class="wd-dot"></span>' +
+        '每 3 秒自动刷新' + (S.wdAt ? ' · ' + S.wdAt : '') + '</div>';
+    }
+    return out;
+  }
+
+  /** 拉过程透视数据（只对展开的项目拉，省流量） */
+  function loadWatchdog(pid) {
+    if (S.watchdog[pid]) return;
+    var it = S.projDetail[pid];
+    // 详情还没回来就等它，别静默放弃
+    if (it === null || it === undefined) {
+      setTimeout(function () { loadWatchdog(pid); }, 300);
+      return;
+    }
+    var iterId = it.iteration_id;
+    if (!iterId) { S.watchdog[pid] = {}; return; }
+    S.watchdog[pid] = null;   // 占位，防重复请求
+    getJSON('/api/projects/' + encodeURIComponent(pid) + '/' +
+      encodeURIComponent(iterId) + '/watchdog')
+      .then(function (d) {
+        S.watchdog[pid] = d || {};
+        S.wdAt = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+        renderProjects();
+      })
+      .catch(function (e) {
+        S.watchdog[pid] = { error: e.message || '请求失败' };
+        renderProjects();
+      });
+  }
+
+  /** 让展开中的项目每 3 秒自动刷新过程数据 */
+  function startWdPoll() {
+    stopWdPoll();
+    S.wdTimer = setInterval(function () {
+      if (document.hidden) return;
+      var pids = Object.keys(S.openProj).filter(function (k) { return S.openProj[k]; });
+      if (!pids.length) { stopWdPoll(); return; }
+      var todo = pids.filter(function (pid) {
+        var d = S.projDetail[pid];
+        return d && d.iteration_id;
+      });
+      if (!todo.length) return;
+      todo.forEach(function (pid) {
+        var iterId = (S.projDetail[pid] || {}).iteration_id;
+        if (!iterId) return;
+        getJSON('/api/projects/' + encodeURIComponent(pid) + '/' +
+          encodeURIComponent(iterId) + '/watchdog')
+          .then(function (d) {
+            S.watchdog[pid] = d || {};
+            S.wdAt = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+            renderProjects();
+          })
+          .catch(function () {});
+      });
+    }, 3000);
+  }
+  function stopWdPoll() {
+    if (S.wdTimer) { clearInterval(S.wdTimer); S.wdTimer = null; }
+  }
+
   function loadProjDetail(pid) {
-    if (S.projDetail[pid]) return;
+    // 已有详情也要补拉过程数据，否则展开老卡片永远没有透视
+    if (S.projDetail[pid]) { loadWatchdog(pid); return; }
     S.projDetail[pid] = null;
     getJSON('/api/projects/' + encodeURIComponent(pid)).then(function (d) {
       S.projDetail[pid] = d || {};
       renderProjects();
+      loadWatchdog(pid);
     }).catch(function () {
       S.projDetail[pid] = { files: [] };
       renderProjects();
@@ -1216,7 +1460,8 @@
     for (var j = 0; j < tabs.length; j++) {
       tabs[j].classList.toggle('on', tabs[j].dataset.tab === v);
     }
-    if (v === 'projects') renderProjects();
+    if (v === 'projects') { renderProjects(); startWdPoll(); }
+    else { stopWdPoll(); }
     if (v === 'approvals') renderApprovals();
     if (v === 'feed') renderFeed();
     window.scrollTo({ top: 0, behavior: 'instant' in document.documentElement.style ? 'instant' : 'auto' });
@@ -1256,11 +1501,13 @@
       if (e.target.closest('[data-act="toggle"]') || !e.target.closest('.proj-b')) {
         if (S.openProj[pid]) {
           delete S.openProj[pid];
+          delete S.watchdog[pid];
         } else {
           S.openProj[pid] = true;
           loadProjDetail(pid);
         }
         renderProjects();
+        startWdPoll();
       }
     });
 
@@ -1303,9 +1550,11 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
         stopPoll();
+        stopWdPoll();
       } else {
         refresh(true);
         startPoll();
+        if (S.view === 'projects') startWdPoll();
       }
     });
 
