@@ -5331,6 +5331,18 @@ def _fill_talent_defaults(talent_data: dict, *, use_talent_llm_config: bool = Fa
     if hosting in ("self", "remote", HostingMode.SELF, HostingMode.REMOTE):
         return
 
+    # Talent Market / AI 生成的候选常常没有 hosting 字段，而下面这条分支
+    # 明明是在按「公司托管」写 LLM 配置，却不补 hosting，于是
+    # _check_talent_required_fields 判它 missing，招聘在最后一步整批失败
+    # （现象就是界面上点招聘、进度条变红、日志只写 0 hired 1 failed）。
+    # 能走到这里就不是 self/remote，所以按 company 兜底是安全的。
+    if not hosting:
+        logger.info(
+            "[hiring] Talent '{}' has no hosting field — defaulting to company",
+            talent_data.get("talent_id") or talent_data.get("id") or talent_data.get("name") or "talent",
+        )
+        talent_data["hosting"] = HostingMode.COMPANY.value
+
     from onemancompany.core.config import normalize_llm_profile_defaults, settings as _settings
 
     if use_talent_llm_config:
