@@ -8,14 +8,19 @@
 
 数据源说明（重要）
 ------------------
-OMC 有两套执行器，日志落点不同，必须都支持：
-1. **agent loop（subprocess）**：真正写代码的执行器。逐工具细节只写进
-   `{project_dir}/debug_trace.jsonl`，每行一次完整对话，含 node_id 与
-   messages（assistant 的 tool_calls + tool 的结果）。
-2. **vessel 直跑**：逐条写 `{project_dir}/nodes/<id>/execution.log`（JSONL），
+**首选** `{project_dir}/runtime/events.jsonl`（由 checkpoint 模块写入）：结构化真值，
+`payload.tool_name` / `payload.tool_args` / `payload.tool_result` 都是规整字段，
+不必再靠正则从字符串里抠参数。
+
+历史上 OMC 有两套日志，落点不同：
+1. **agent loop（subprocess）**：`{project_dir}/debug_trace.jsonl`，每行一次完整对话，
+   含 node_id 与 messages（assistant 的 tool_calls + tool 的结果）。
+2. **vessel 直跑**：`{project_dir}/nodes/<id>/execution.log`（JSONL），
    content 是 "tool_name({...})" 字面量字符串。
 
-两类日志合并解析，才能覆盖"谁派活"和"谁真在敲代码"。
+这两套仍作为**回退**保留：老项目（事件流上线前）没有 events.jsonl，
+不兼容就看不到任何过程数据。新项目一律走事件流，判断基准从"字符串解析"
+变成"结构化字段"，误判率随之下降。
 
 三类过程问题
 ------------
@@ -37,6 +42,8 @@ import json
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+from loguru import logger
 
 # --- 工具归类 ---------------------------------------------------------------
 # 注意：不能用 patch/save 这类宽泛词，否则 dispatch_child 会被误判成写文件。
@@ -229,9 +236,121 @@ def _read_debug_trace(trace_path: Path, node_id: str = "") -> List[Dict[str, Any
     return out
 
 
+_EVENT_CACHE: Dict[str, Tuple[tuple, List[Dict[str, Any]]]] = {}
+_EVENT_CACHE_MAX = 64
+
+
+def _reset_event_cache() -> None:
+    """清掉事件文件缓存（测试用）。"""
+    _EVENT_CACHE.clear()
+
+
+def _payload_text(payload: Dict[str, Any]) -> str:
+    """取 tool_result 的文本形态——可能是字符串，也可能是已经解析好的对象。"""
+    raw = payload.get("tool_result")
+    if raw is None:
+        return ""
+    return raw if isinstance(raw, str) else str(raw)
+
+
+def _load_raw_events(project_dir: str | Path) -> List[Dict[str, Any]]:
+    """读事件流原始记录，按 (文件大小, mtime) 缓存。
+
+    看板是 3 秒轮询，一轮要读 7 个节点；不缓存的话同一份文件会被重复
+    解析 7 次，项目跑久了会明显变卡。
+    """
+    try:
+        from onemancompany.core import checkpoint as _ckpt
+
+        path = _ckpt.events_path(project_dir)
+        if not path.is_file():
+            return []
+        try:
+            st = path.stat()
+            stamp: tuple | None = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            stamp = None
+        key = str(path)
+        if stamp is not None:
+            cached = _EVENT_CACHE.get(key)
+            if cached is not None and cached[0] == stamp:
+                return cached[1]
+        raw = _ckpt.read_events(project_dir, limit=0)
+        if stamp is not None:
+            if len(_EVENT_CACHE) >= _EVENT_CACHE_MAX:
+                # 服务长跑会看很多项目，缓存不设上限会一直涨
+                for old in list(_EVENT_CACHE)[: _EVENT_CACHE_MAX // 2]:
+                    _EVENT_CACHE.pop(old, None)
+            _EVENT_CACHE[key] = (stamp, raw)
+        return raw
+    except Exception as exc:
+        logger.debug("[watchdog] 事件流读取失败，回退旧日志: {}", exc)
+        return []
+
+
+def _read_unified_events(project_dir: str | Path, node_id: str) -> List[Dict[str, Any]]:
+    """从 events.jsonl 读结构化事件，按「一次调用配一条结果」去重。
+
+    为什么要去重：LangGraph 的 ``astream_events`` 会把同一个工具结果报两遍——
+    先报原始返回值（Python repr），紧接着再包成 ToolMessage 的 ``content=``
+    字符串报一次。早期版本的事件流两遍都落盘，于是「调用 47 次」会配出
+    「结果 94 条」。若直接拿去数「失败了几次」，报警阈值会被凭空放大一倍。
+
+    配对规则：结果按工具名匹配待配对的调用；匹配不上的就是重复上报，丢掉。
+    """
+    raw = _load_raw_events(project_dir)
+    if not raw:
+        return []
+
+    out: List[Dict[str, Any]] = []
+    pending: List[str] = []
+    completed: set[str] = set()
+    for ev in raw:
+        if ev.get("node_id") != node_id:
+            continue
+        et = str(ev.get("type") or "")
+        payload = ev.get("payload")
+        if not isinstance(payload, dict):
+            payload = {}
+        ts = ev.get("ts", "")
+
+        if et == "tool_call":
+            name = _norm_tool(str(payload.get("tool_name") or ""))
+            args = payload.get("tool_args")
+            if not isinstance(args, dict) or not name:
+                lit_name, lit_args = _parse_literal_call(payload.get("content"))
+                name = name or lit_name
+                if not isinstance(args, dict):
+                    args = lit_args
+            pending.append(name)
+            out.append({"type": "tool_call", "tool": name,
+                        "path": _dig_path(args), "args": args, "ts": ts})
+
+        elif et == "tool_result":
+            name = _norm_tool(str(payload.get("tool_name") or ""))
+            if not name and pending:
+                name = pending.pop(0)
+                completed.add(name)
+            elif name and name in pending:
+                pending.remove(name)
+                completed.add(name)
+            elif pending or name in completed:
+                continue  # 匹配不上 = 同一结果的第二遍上报
+            else:
+                completed.add(name)
+            out.append({"type": "tool_result", "tool": name,
+                        "content": _payload_text(payload), "ts": ts})
+    return out
+
+
 def collect_events(project_dir: str | Path, node_id: str) -> List[Dict[str, Any]]:
-    """合并两套日志的事件流（优先 debug_trace，补 execution.log）。"""
+    """取某节点的工具事件流：优先统一事件流，老项目回退到两套旧日志。"""
     pdir = Path(project_dir)
+
+    unified = _read_unified_events(pdir, node_id)
+    if unified:
+        return unified
+
     events: List[Dict[str, Any]] = []
 
     # execution.log 是结构化事件（含 tool_call 字面量与结果）
