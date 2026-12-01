@@ -4568,7 +4568,9 @@ class AppController {
       const cardsContainer = section.querySelector('.role-group-cards');
 
       for (const c of (roleGroup.candidates || [])) {
-        const cid = c.talent_id || c.id;
+        // 与后端保持一致：后端用 id or talent_id 匹配 selections，这里反过来取
+        // 会让「id 和 talent_id 不同」的候选人彻底招不动（batch-hire 报 not found）。
+        const cid = c.id || c.talent_id;
         const card = document.createElement('div');
         card.className = 'candidate-card';
         card.dataset.candidateId = cid;

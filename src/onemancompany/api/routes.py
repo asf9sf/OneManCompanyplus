@@ -5284,8 +5284,13 @@ async def hire_candidate(body: HireRequest) -> dict:
     from onemancompany.agents.recruitment import pending_candidates
 
     candidates = pending_candidates.get(body.batch_id, [])
-    candidate = next((c for c in candidates if c.get("id") == body.candidate_id), None)
+    candidate = _find_candidate(candidates, body.candidate_id)
     if not candidate:
+        logger.error(
+            "[hire] Candidate not found: batch_id={}, requested cid={!r}, pool_size={}, pool_ids={}",
+            body.batch_id, body.candidate_id, len(candidates),
+            [(c.get("id"), c.get("talent_id")) for c in candidates][:20],
+        )
         return {"error": "Candidate not found"}
 
     # Pop COO hiring context (FIFO) — overrides talent's indicative role
@@ -5355,6 +5360,22 @@ def _fill_talent_defaults(talent_data: dict, *, use_talent_llm_config: bool = Fa
 
     if not talent_data.get("auth_method"):
         talent_data["auth_method"] = "api_key"
+
+
+def _find_candidate(all_candidates: list[dict], cid: str) -> dict | None:
+    """按前端传来的 candidate_id 找候选人 —— id 与 talent_id 任一匹配即可。
+
+    这两个字段不保证相同：本地 talent 池里它们一样，但 Talent Market 的
+    id 是 uuid、talent_id 是 slug；LLM 提交 shortlist 时还可能用 talent_id
+    覆盖掉原有的值。只认其中一个字段，就会出现「界面上明明有这个候选人，
+    点招聘却报 Candidate not found」。
+    """
+    if not cid:
+        return None
+    for c in all_candidates:
+        if cid in (c.get("id"), c.get("talent_id")):
+            return c
+    return None
 
 
 def _check_talent_required_fields(talent_data: dict) -> list[str]:
@@ -5844,7 +5865,7 @@ async def batch_hire_candidates(body: dict) -> dict:
     names = []
     for sel in selections:
         cid = sel.get("candidate_id", "")
-        c = next((c for c in all_candidates if (c.get("id") or c.get("talent_id")) == cid), None)
+        c = _find_candidate(all_candidates, cid)
         if c:
             names.append(c.get("name", cid))
     return {"status": "onboarding", "count": len(selections), "names": names, "message": "Batch onboarding started in background"}
@@ -5879,7 +5900,7 @@ async def _do_batch_hire(
         nickname_map: dict[str, str] = {}
         for sel in selections:
             cid = sel.get("candidate_id", "")
-            candidate = next((c for c in all_candidates if (c.get("id") or c.get("talent_id")) == cid), None)
+            candidate = _find_candidate(all_candidates, cid)
             if not candidate:
                 continue
             cand_name = candidate.get("name", cid)
@@ -5896,8 +5917,17 @@ async def _do_batch_hire(
         for idx, sel in enumerate(selections):
             candidate_id = sel.get("candidate_id", "")
 
-            candidate = next((c for c in all_candidates if (c.get("id") or c.get("talent_id")) == candidate_id), None)
+            candidate = _find_candidate(all_candidates, candidate_id)
             if not candidate:
+                # 这条分支原来只发事件不打日志，导致「点了招聘、进度条变红、
+                # 日志里什么都没有」。把候选池的 id 一起印出来，一眼能看出
+                # 是 cid 对不上还是池子空了。
+                logger.error(
+                    "[batch-hire] Candidate not found: batch_id={}, requested cid={!r}, "
+                    "pool_size={}, pool_ids={}",
+                    batch_id, candidate_id, len(all_candidates),
+                    [(c.get("id") or c.get("talent_id")) for c in all_candidates][:20],
+                )
                 _track_onboarding_progress(batch_id, candidate_id, candidate_id, "", "failed", "Candidate not found", total)
                 await event_bus.publish(CompanyEvent(
                     type=EventType.ONBOARDING_PROGRESS,
@@ -5932,6 +5962,12 @@ async def _do_batch_hire(
             missing = _check_talent_required_fields(talent_data)
             if missing:
                 source_repo = candidate.get("source_repo", "")
+                logger.error(
+                    "[batch-hire] Talent profile incomplete: batch_id={}, cid={}, talent_id={}, "
+                    "missing={}, use_talent_config={}, hosting={}",
+                    batch_id, candidate_id, talent_id, missing,
+                    bool(sel.get("use_talent_llm_config")), talent_data.get("hosting"),
+                )
                 await _publish_talent_profile_error(talent_id or candidate_id, missing, source_repo)
                 results.append({"candidate_id": candidate_id, "status": "error", "name": cand_name,
                                 "error": f"Talent profile missing fields: {', '.join(missing)}"})
