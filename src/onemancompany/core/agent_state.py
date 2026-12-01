@@ -207,5 +207,5 @@ def reset_for_tests() -> None:
         path = registry_path()
         if path.exists():
             path.unlink()
-    except Exception:  # pragma: no cover
-        pass
+    except Exception as exc:  # pragma: no cover
+        logger.debug("[agent-state] reset skipped: {}", exc)

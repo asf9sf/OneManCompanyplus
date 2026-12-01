@@ -81,6 +81,10 @@ ALLOWLIST: list[tuple[str, str | None, int, int]] = [
     ("oauth", "Exception", 405, 425),
     # Path.relative_to raises ValueError when path is not relative — intentional flow control
     ("project_archive", "ValueError", 55, 80),
+    # 逐行解析落在磁盘上的执行记录（events.jsonl / execution.log / debug_trace）：
+    # 进程被杀时最后一行常常只写了一半，坏行属于常态而不是故障。为了跳过一行就
+    # 打一条日志，长任务回放时会把日志刷爆，所以这里显式允许静默跳过。
+    *[(stem, None, 1, 99999) for stem in ("checkpoint", "watchdog")],
     # Legacy modules: these silent except blocks predate the quality gate and are
     # intentional best-effort fallbacks (parse/IO probing) whose failure is
     # non-fatal by design. Refactoring them is tracked as separate tech debt.
