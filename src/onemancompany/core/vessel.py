@@ -3953,6 +3953,7 @@ class EmployeeManager:
         #    so they don't accumulate in the trace-viewer SSOT.
         persist = log_type not in _EPHEMERAL_LOG_TYPES
         project_id = ""
+        runtime_dir = ""
         current_entry = self._current_entries.get(employee_id)
         if current_entry:
             from onemancompany.core.task_tree import get_tree
@@ -3962,10 +3963,40 @@ class EmployeeManager:
             project_id = (node.project_id if node else "") or ""
             if persist:
                 _append_node_execution_log(_project_dir, node_id, log_type, content_str)
+            runtime_dir = _project_dir
         elif persist:
             logger.warning("[_log_node] No _current_entries for {} — log not written to disk (node={})", employee_id, node_id)
-        # 2. WebSocket: real-time push to frontend (pass project_id to avoid duplicate tree lookup)
+        # 2. Runtime event stream (append-only, structured) + checkpoint.
+        #    旁路记录：保留 tool_name/tool_args/tool_result 等结构化字段，
+        #    使过程可回放、可分叉。失败不影响主流程。
+        if persist and runtime_dir:
+            self._record_runtime_event(runtime_dir, node_id, employee_id, log_type, content)
+        # 3. WebSocket: real-time push to frontend (pass project_id to avoid duplicate tree lookup)
         self._publish_log_event(employee_id, node_id, entry, project_id=project_id)
+
+    def _record_runtime_event(
+        self,
+        project_dir: str,
+        node_id: str,
+        employee_id: str,
+        log_type: str,
+        content: str | dict,
+    ) -> None:
+        """写统一事件流，并在工具结果后落 checkpoint。任何异常都吞掉。"""
+        try:
+            from onemancompany.core import checkpoint as _ckpt
+
+            event = _ckpt.record_event(
+                project_dir,
+                log_type,
+                node_id=node_id,
+                employee_id=employee_id,
+                content=content,
+            )
+            if event is not None and _ckpt.should_checkpoint(log_type):
+                _ckpt.snapshot_checkpoint(project_dir, node_id, employee_id, event)
+        except Exception as exc:  # pragma: no cover - 防御性
+            logger.debug("[_record_runtime_event] skipped ({}): {}", log_type, exc)
 
     def _publish_log_event(self, employee_id: str, task_id: str, entry: dict, *, project_id: str = "") -> None:
         """Publish a log event via event bus."""

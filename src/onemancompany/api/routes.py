@@ -4176,6 +4176,239 @@ async def get_project_watchdog(project_id: str, iteration_id: str) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# 过程回放与分叉：统一事件流 + checkpoint
+# ---------------------------------------------------------------------------
+def _iteration_dir(project_id: str, iteration_id: str) -> Path:
+    from onemancompany.core.config import PROJECTS_DIR
+
+    proj_dir = Path(PROJECTS_DIR) / project_id / "iterations" / iteration_id
+    if not proj_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"迭代目录不存在: {project_id}/{iteration_id}")
+    return proj_dir
+
+
+@router.get("/api/projects/{project_id}/{iteration_id}/events")
+async def get_iteration_events(
+    project_id: str,
+    iteration_id: str,
+    limit: int = 200,
+    after_seq: int = 0,
+    type: str = "",
+    node_id: str = "",
+) -> dict:
+    """读统一事件流（append-only）。
+
+    与 /nodes/{id}/execution.log 的区别：那边为了阅可读性把工具调用压成了
+    字符串；这边保留结构化 tool_name / tool_args / tool_result，可供程序重放、
+    统计与分叉使用。
+    """
+    from onemancompany.core import checkpoint as ckpt
+
+    proj_dir = _iteration_dir(project_id, iteration_id)
+    events = ckpt.read_events(
+        proj_dir,
+        limit=max(1, min(2000, limit)),
+        after_seq=max(0, after_seq),
+        event_type=type or None,
+        node_id=node_id or None,
+    )
+    return {
+        "project_id": project_id,
+        "iteration_id": iteration_id,
+        "total": ckpt.count_events(proj_dir),
+        "returned": len(events),
+        "events": events,
+    }
+
+
+@router.get("/api/projects/{project_id}/{iteration_id}/events/verify")
+async def verify_iteration_events(project_id: str, iteration_id: str) -> dict:
+    """校验事件流哈希链 —— 证明过程记录未被篡改、未断链。"""
+    from onemancompany.core import checkpoint as ckpt
+
+    proj_dir = _iteration_dir(project_id, iteration_id)
+    return ckpt.verify_chain(proj_dir)
+
+
+@router.get("/api/projects/{project_id}/{iteration_id}/checkpoints")
+async def list_iteration_checkpoints(
+    project_id: str,
+    iteration_id: str,
+    node_id: str = "",
+    limit: int = 50,
+) -> dict:
+    """列出可恢复点（每个工具结果后一个，带产物 git sha）。"""
+    from onemancompany.core import checkpoint as ckpt
+
+    proj_dir = _iteration_dir(project_id, iteration_id)
+    items = ckpt.list_checkpoints(
+        proj_dir,
+        node_id=node_id or None,
+        limit=max(1, min(200, limit)),
+    )
+    return {
+        "project_id": project_id,
+        "iteration_id": iteration_id,
+        "count": len(items),
+        "checkpoints": items,
+    }
+
+
+@router.post("/api/projects/{project_id}/{iteration_id}/resume")
+async def resume_iteration_from_checkpoint(
+    project_id: str,
+    iteration_id: str,
+    body: dict,
+) -> dict:
+    """从某个 checkpoint 分叉重跑，而不是整轮从头再来。
+
+    body:
+        node_id     原节点 ID（从 checkpoints 列表里拿）
+        seq         恢复到第几步（checkpoint 的 seq）
+        correction  纠正意见，会作为硬约束写进新节点
+        rollback    是否把产物也回滚到该 checkpoint 的 git sha（默认 false）
+
+    行为：在原节点的父节点下新建一个**分支节点**（原节点标为 branch_active=False，
+    历史保留），产物可选回滚，然后把新节点排入执行队列。
+    """
+    from onemancompany.core import checkpoint as ckpt
+    from onemancompany.core.config import TASK_TREE_FILENAME
+    from onemancompany.core.task_lifecycle import NodeType, TaskPhase
+    from onemancompany.core.task_tree import get_tree
+
+    node_id = str(body.get("node_id") or "").strip()
+    correction = str(body.get("correction") or "").strip()
+    try:
+        seq = int(body.get("seq") or 0)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="seq 必须是整数") from exc
+    rollback = bool(body.get("rollback"))
+
+    if not node_id or seq <= 0:
+        raise HTTPException(status_code=400, detail="需要 node_id 与 seq")
+
+    pdir = _iteration_dir(project_id, iteration_id)
+    brief = ckpt.build_resume_brief(pdir, node_id, seq)
+    if not brief:
+        raise HTTPException(status_code=404, detail=f"节点 {node_id} 在 seq={seq} 之前没有过程记录")
+
+    tree_path = pdir / TASK_TREE_FILENAME
+    if not tree_path.exists():
+        raise HTTPException(status_code=404, detail="任务树不存在")
+    tree = get_tree(tree_path, project_id=project_id)
+    origin = tree.get_node(node_id)
+    if not origin:
+        raise HTTPException(status_code=404, detail=f"任务树里没有节点 {node_id}")
+
+    parent_id = origin.parent_id or tree.root_id
+    if not parent_id:
+        raise HTTPException(status_code=400, detail="原节点没有父节点，无法分叉")
+    parent = tree.get_node(parent_id)
+    if not parent:
+        raise HTTPException(status_code=404, detail="父节点不存在")
+
+    # 1. 产物回滚（可选）
+    rolled_back = False
+    git_sha = (brief.get("checkpoint") or {}).get("git_sha") or ""
+    if rollback and git_sha:
+        from onemancompany.core.iteration_git import rollback_all
+
+        rolled_back = rollback_all(Path(pdir), git_sha)
+
+    # 2. 建分支节点
+    prompt = ckpt.resume_prompt(brief, correction)
+    from onemancompany.core.task_tree import get_tree_lock
+
+    with get_tree_lock(tree_path):
+        branches = [n.branch for n in tree.all_nodes()]
+        new_branch = (max(branches) + 1) if branches else 1
+
+        child = tree.add_child(
+            parent_id=parent_id,
+            employee_id=origin.employee_id,
+            description=prompt,
+            acceptance_criteria=list(origin.acceptance_criteria or []),
+            timeout_seconds=origin.timeout_seconds or 3600,
+            title=(origin.title or "")[:60] + "（重跑）",
+        )
+        child.branch = new_branch
+        child.branch_active = True
+        child.project_id = project_id
+        child.project_dir = str(pdir)
+        child.node_type = origin.node_type
+        # 保留原节点的指令链，新节点额外记录来源
+        child.directives = list(origin.directives or []) + [{
+            "from": "system",
+            "role": "resume",
+            "directive": (
+                f"从节点 {node_id} 的第 {seq} 步分叉重跑。"
+                + (f"产物已回滚到 {git_sha}。" if rolled_back else "")
+                + (f"纠正意见：{correction}" if correction else "")
+            ),
+            "at": datetime.now().isoformat(),
+        }]
+
+        # 原节点让位：历史保留但不参与后续判定
+        try:
+            origin.branch_active = False
+        except Exception:  # pragma: no cover
+            pass
+
+        if parent.node_type == NodeType.CEO_PROMPT and parent.status in (
+            TaskPhase.COMPLETED.value,
+            TaskPhase.ACCEPTED.value,
+            TaskPhase.FINISHED.value,
+        ):
+            parent.status = TaskPhase.PROCESSING.value
+
+        from onemancompany.core.vessel import _save_project_tree
+
+        _save_project_tree(str(pdir), tree)
+
+    # 3. 排入执行队列
+    scheduled = False
+    try:
+        from onemancompany.core.agent_loop import employee_manager
+
+        employee_manager.schedule_node(origin.employee_id, child.id, str(tree_path))
+        employee_manager._schedule_next(origin.employee_id)
+        scheduled = True
+    except Exception as exc:
+        logger.warning("[resume] 排期失败 node={}: {}", child.id, exc)
+
+    # 4. 在事件流里留痕，便于以后追溯"这次为什么重跑"
+    ckpt.record_event(
+        pdir,
+        "branch_created",
+        node_id=child.id,
+        employee_id=origin.employee_id,
+        content={
+            "from_node": node_id,
+            "from_seq": seq,
+            "correction": correction,
+            "rollback": rolled_back,
+            "git_sha": git_sha,
+            "scheduled": scheduled,
+        },
+    )
+
+    return {
+        "ok": True,
+        "project_id": project_id,
+        "iteration_id": iteration_id,
+        "from_node": node_id,
+        "from_seq": seq,
+        "new_node_id": child.id,
+        "branch": new_branch,
+        "employee_id": origin.employee_id,
+        "rolled_back": rolled_back,
+        "git_sha": git_sha,
+        "scheduled": scheduled,
+        "prompt_preview": prompt[:600],
+    }
+
+
 @router.get("/api/projects/{project_id}/{iteration_id}/transparency")
 async def get_project_transparency(project_id: str, iteration_id: str) -> dict:
     """过程透视：把员工埋在长文本里的卡点 / 决策点 / 建议提取成结构化信号。

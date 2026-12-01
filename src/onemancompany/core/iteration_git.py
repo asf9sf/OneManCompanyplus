@@ -137,3 +137,29 @@ def rollback_file(project_dir: Path, file_path: str, sha: str) -> bool:
     except Exception as exc:
         logger.warning("[iteration_git] rollback failed: {}", exc)
         return False
+
+
+def rollback_all(project_dir: Path, sha: str) -> bool:
+    """把整个迭代目录的产物恢复到某次提交。
+
+    用于「从 checkpoint 分叉」：先回到当时的产物状态，再让新节点继续。
+    受跟踪的文件被还原，之后新增的文件会被删除；``.git`` 与 ``nodes/``
+    不受影响（后者不在跟踪范围内）。
+
+    Caller (API layer) 负责审批 —— 这是破坏性操作。
+    """
+    try:
+        if not project_dir or not (project_dir / ".git").is_dir() or not sha:
+            return False
+        rc, _, err = _git(["checkout", sha, "--", "."], project_dir, check=False)
+        if rc != 0:
+            logger.warning("[iteration_git] rollback_all checkout failed: {}", err[:200])
+            return False
+        # 还原后清理该提交中不存在的、已被跟踪的文件
+        rc2, _, err2 = _git(["clean", "-fd", "-e", "nodes", "-e", "runtime"], project_dir, check=False)
+        if rc2 != 0:
+            logger.debug("[iteration_git] rollback_all clean skipped: {}", err2[:200])
+        return True
+    except Exception as exc:
+        logger.warning("[iteration_git] rollback_all failed: {}", exc)
+        return False
