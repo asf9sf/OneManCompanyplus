@@ -24,8 +24,19 @@ jobs:
 
       - name: Run unit tests with coverage
         run: |
-          python -m pytest tests/unit/ --tb=short \
+          set -o pipefail
+          python -m pytest tests/unit/ --tb=short -rf \
             --cov=onemancompany.core \
             --cov=onemancompany.agents \
             --cov-report=term-missing \
-            --cov-fail-under=93
+            --cov-fail-under=93 2>&1 | tee pytest.log
+
+      # 红叉要能自解释：把失败摘要写进 annotation，提交页上直接看得到，
+      # 不用下载日志才知道为什么红。
+      - name: Annotate failures
+        if: failure()
+        run: |
+          {
+            echo "::error title=pytest failed::$(grep -E '^(FAILED|ERROR)' pytest.log | head -20 | tr '\n' ';')"
+            echo "::error title=pytest tail::$(tail -15 pytest.log | tr '\n' '|')"
+          }
