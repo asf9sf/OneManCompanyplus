@@ -434,6 +434,11 @@ def create_iteration(project_id: str, task: str, routed_to: str) -> str:
         for item in prev_iter.iterdir():
             if _is_internal_file(item.name) or item.name in _INTERNAL_DIR_NAMES:
                 continue
+            # 过程记录（事件流 / checkpoint）属于上一轮，不能带进新迭代：
+            # 带上会让新任务继承旧任务的 seq、节点与恢复点，回放就串了。
+            # 只跳过带 events.jsonl 的 runtime 目录，用户自己的同名目录照常复制。
+            if item.is_dir() and item.name == "runtime" and (item / "events.jsonl").exists():
+                continue
             dest = iter_dir / item.name
             if item.is_dir():
                 shutil.copytree(item, dest, dirs_exist_ok=True)

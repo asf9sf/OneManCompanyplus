@@ -24,8 +24,10 @@ _TEST_ROOT = Path(os.environ.get("OMC_TEST_TMP", "F:/jubensha2/game7/omc/_pytest
 def _clean_cache():
     """每个用例前后都清掉全局缓存，避免跨用例串味。"""
     ckpt._reset_cache()
+    ckpt._reset_dedupe()
     yield
     ckpt._reset_cache()
+    ckpt._reset_dedupe()
 
 
 @pytest.fixture
@@ -469,3 +471,129 @@ def test_build_resume_brief_with_corrupt_checkpoint_file(project: Path):
     brief = ckpt.build_resume_brief(project, "n1", e.seq)
     assert brief is not None
     assert brief["checkpoint"] is None          # 损坏文件被忽略，不抛错
+
+
+# ---------------------------------------------------------------------------
+# 上游重复上报去重
+#
+# LangGraph 的 astream_events 会把同一个工具的结束报两次：先报原始返回值，
+# 再包成 ToolMessage 的 content='...' 报第二遍。不去重的话事件流直接翻倍。
+# ---------------------------------------------------------------------------
+
+_RAW_RESULT = "{'status': 'ok', 'path': 'F:////proj////index.html'}"
+_TM_RESULT = 'content=\'{"status": "ok", "path": "F:////////proj////////index.html"}\''
+
+
+def _result_event(project: Path, tool: str, result: str, node: str = "n1"):
+    return ckpt.record_event(
+        project,
+        "tool_result",
+        node_id=node,
+        content={"tool_name": tool, "tool_result": result, "content": f"{tool} → {result}"},
+    )
+
+
+def test_toolmessage_duplicate_is_dropped(project: Path):
+    first = _result_event(project, "read", _RAW_RESULT)
+    second = _result_event(project, "read", _TM_RESULT)
+
+    assert first is not None
+    assert second is None                       # 第二遍被丢掉
+    assert len(ckpt.read_events(project)) == 1
+    assert ckpt.verify_chain(project)["ok"] is True
+
+
+def test_two_real_calls_are_both_kept(project: Path):
+    """同一工具真的连调两次：两条原始结果都要保留，只丢各自的重复。"""
+    a1 = _result_event(project, "read", _RAW_RESULT)
+    d1 = _result_event(project, "read", _TM_RESULT)
+    a2 = _result_event(project, "read", _RAW_RESULT)
+    d2 = _result_event(project, "read", _TM_RESULT)
+
+    assert a1 is not None and a2 is not None
+    assert d1 is None and d2 is None
+    kept = [e for e in ckpt.read_events(project) if e["type"] == "tool_result"]
+    assert len(kept) == 2
+
+
+def test_toolmessage_without_prior_result_is_kept(project: Path):
+    """万一 ToolMessage 先到（前面没有同名原始结果），不能丢，否则丢信息。"""
+    ev = _result_event(project, "read", _TM_RESULT)
+    assert ev is not None
+    assert len(ckpt.read_events(project)) == 1
+
+
+def test_different_tools_do_not_interfere(project: Path):
+    assert _result_event(project, "read", _RAW_RESULT) is not None
+    # 另一个工具的 ToolMessage 形态不应被 read 的记录误伤
+    other = _result_event(project, "grep_search", _TM_RESULT)
+    assert other is not None
+
+
+def test_other_event_types_are_never_deduped(project: Path):
+    """tool_call 重复出现（真的连调两次同名工具）必须都保留。"""
+    for _ in range(2):
+        ev = ckpt.record_event(
+            project, "tool_call", node_id="n1",
+            content={"tool_name": "read", "tool_args": {"file_path": "a"}},
+        )
+        assert ev is not None
+    assert len([e for e in ckpt.read_events(project) if e["type"] == "tool_call"]) == 2
+
+
+def test_dedupe_window_expiry(project: Path, monkeypatch):
+    """时间窗过期后，ToolMessage 形态视为新信息，保留。"""
+    assert _result_event(project, "read", _RAW_RESULT) is not None
+    monkeypatch.setattr(ckpt, "_DEDUPE_WINDOW_SEC", -1.0)
+    assert _result_event(project, "read", _TM_RESULT) is not None
+
+
+def test_reset_dedupe_clears_state(project: Path):
+    _result_event(project, "read", _RAW_RESULT)
+    ckpt._reset_dedupe()
+    assert _result_event(project, "read", _TM_RESULT) is not None
+
+
+def test_fingerprint_ignores_quote_style_and_escapes():
+    raw = ckpt._result_fingerprint({"tool_result": "{'status': 'ok', 'n': 1}"})
+    tm = ckpt._result_fingerprint({"tool_result": 'content=\'{"status": "ok", "n": 1}\''})
+    assert raw == tm
+    assert "status" in raw
+
+
+def test_fingerprint_falls_back_to_text(project: Path):
+    assert ckpt._result_fingerprint({"tool_result": "plain text 结果"}) == "plain text 结果"
+    assert ckpt._result_fingerprint({"tool_result": None}) == ""
+
+
+def test_try_parse_result_handles_quoted_and_broken():
+    assert ckpt._try_parse_result('"{\\"a\\": 1}"') == '{"a": 1}'
+    assert ckpt._try_parse_result("not a literal {") is None
+    assert ckpt._try_parse_result("") is None
+
+
+def test_result_text_handles_non_string():
+    assert ckpt._result_text({"tool_result": {"a": 1}}) == "{'a': 1}"
+    assert ckpt._result_text({"tool_result": None}) == ""
+
+
+def test_fingerprint_handles_unserializable_and_backslashes():
+    # literal_eval 能把 {'a', 'b'} 解析成 set，json.dumps 会失败 → 走文本兜底
+    fp = ckpt._result_fingerprint({"tool_result": "{'a', 'b'}"})
+    assert isinstance(fp, str) and fp
+
+    # 解析不出来的文本里带双层反斜杠 → 归一化成单层
+    double = chr(92) * 2
+    fp2 = ckpt._result_fingerprint({"tool_result": "path C:" + double + "dir not json"})
+    assert double not in fp2
+
+
+def test_record_event_accepts_explicit_ts(project: Path):
+    """导入历史记录时要能指定原始时间戳，否则整段时间线会挤在同一秒。"""
+    ev = ckpt.record_event(project, "start", node_id="n1", content="hi",
+                           ts="2026-11-01T09:30:00.123456")
+    assert ev is not None
+    assert ev.ts == "2026-11-01T09:30:00.123456"
+    ev2 = ckpt.record_event(project, "start", node_id="n1", content="hi2")
+    assert ev2 is not None
+    assert ev2.ts != ev.ts

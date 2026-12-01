@@ -24,9 +24,11 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import threading
+import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -215,6 +217,85 @@ def _reset_cache(path: Path | None = None) -> None:
 # ---------------------------------------------------------------------------
 # 写入事件
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# 上游重复上报去重
+#
+# LangGraph 的 astream_events 会把同一个工具的结束报两次：先报工具原始返回值
+# （``{'status': 'ok', ...}`` 这种 repr），几十毫秒后再把结果包成 ToolMessage
+# 的 ``content='{"status": "ok", ...}'`` 报第二遍。实测一轮 33 次调用会产生
+# 66 条 tool_result，事件流和 checkpoint 体积直接翻倍。
+#
+# 只丢弃「ToolMessage 那一遍」。实测每次调用都是原始返回值先到、ToolMessage
+# 紧随其后，所以 ToolMessage 出现时同名结果必然已经落过盘，丢它不丢信息。
+# 同一工具连续调两次也不会误伤：第二次的原始返回值照样保留。
+# 按工具名分别记时间，避免多个工具并发时"最近一条"被别的工具顶掉。
+_DEDUPE_WINDOW_SEC = 60.0
+_recent_results: dict[str, dict[str, float]] = {}
+
+_MAX_FINGERPRINT_CHARS = 400
+
+
+def _result_text(payload: dict) -> str:
+    raw = payload.get("tool_result")
+    if raw is None:
+        return ""
+    return raw if isinstance(raw, str) else repr(raw)
+
+
+def _try_parse_result(text: str) -> Any:
+    """把两种上报形态都解析成 Python 对象，解析不出来返回 None。"""
+    t = text.strip()
+    candidates = [t]
+    if len(t) >= 2 and t[0] == t[-1] and t[0] in "'\"":
+        candidates.insert(0, t[1:-1])
+    for cand in candidates:
+        try:
+            return json.loads(cand)
+        except Exception:
+            pass
+        try:
+            return ast.literal_eval(cand)
+        except Exception:
+            pass
+    return None
+
+
+def _result_fingerprint(payload: dict) -> str:
+    """给 tool_result 算一个指纹，用于日志与调试（不参与去重判定）。"""
+    text = _result_text(payload).strip()
+    if text.startswith("content="):
+        text = text[len("content="):].strip()
+    obj = _try_parse_result(text)
+    if obj is not None:
+        try:
+            return json.dumps(obj, ensure_ascii=False, sort_keys=True)[:_MAX_FINGERPRINT_CHARS]
+        except Exception:
+            pass
+    while "\\\\" in text:
+        text = text.replace("\\\\", "\\")
+    return " ".join(text.split())[:_MAX_FINGERPRINT_CHARS]
+
+
+def _is_duplicate_tool_result(node_id: str, payload: dict) -> bool:
+    """这条 tool_result 是否只是刚上报过的同一个结果的翻版。"""
+    if not _result_text(payload).lstrip().startswith("content="):
+        return False
+    tool = str(payload.get("tool_name") or "")
+    bucket = _recent_results.get(node_id)
+    if not bucket or tool not in bucket:
+        return False
+    return time.monotonic() - bucket[tool] <= _DEDUPE_WINDOW_SEC
+
+
+def _remember_tool_result(node_id: str, payload: dict) -> None:
+    _recent_results.setdefault(node_id, {})[str(payload.get("tool_name") or "")] = time.monotonic()
+
+
+def _reset_dedupe() -> None:
+    """清掉去重状态（测试用）。"""
+    _recent_results.clear()
+
+
 def record_event(
     project_dir: str | Path,
     event_type: str,
@@ -222,22 +303,37 @@ def record_event(
     node_id: str = "",
     employee_id: str = "",
     content: Any = None,
+    ts: str | None = None,
 ) -> Event | None:
-    """追加一条事件。任何异常都被吞掉，绝不影响调用方主流程。"""
+    """追加一条事件。任何异常都被吞掉，绝不影响调用方主流程。
+
+    ``ts`` 只在导入历史记录时才需要传：正常实时写入一律用当前时间，
+    回填老项目时传原始时间戳，时间线才不会全挤在同一秒。
+    """
     if not project_dir or not event_type:
         return None
     try:
         path = events_path(project_dir)
         with _LOCK:
+            normalized = _normalize_payload(event_type, content)
+            if event_type == "tool_result":
+                if _is_duplicate_tool_result(node_id, normalized):
+                    logger.debug(
+                        "[checkpoint] 丢弃重复的 tool_result: node={} tool={}",
+                        node_id,
+                        normalized.get("tool_name"),
+                    )
+                    return None
+                _remember_tool_result(node_id, normalized)
             last_seq, prev_hash = _ensure_state(path)
             seq = last_seq + 1
             body = {
                 "seq": seq,
-                "ts": datetime.now().isoformat(),
+                "ts": ts or datetime.now().isoformat(),
                 "type": event_type,
                 "node_id": node_id,
                 "employee_id": employee_id,
-                "payload": _normalize_payload(event_type, content),
+                "payload": normalized,
             }
             event_hash = _compute_hash(prev_hash, body)
             record = {
