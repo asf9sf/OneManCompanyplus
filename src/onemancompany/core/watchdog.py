@@ -380,6 +380,10 @@ def collect_events(project_dir: str | Path, node_id: str) -> List[Dict[str, Any]
 
 _EXEC_PAT = re.compile(r"实现|开发|编码|编写|搭建|落地|重构|修复|写.{0,6}(代码|页面|文件)", re.I)
 _NON_EXEC_PAT = re.compile(r"验收|复核|评审|审核|核查|派发|分派|拆解|调研|规划|台账|汇总|总结|报告", re.I)
+# 产物形态：写进正文任何位置都说明这个任务要动手产出
+_PRODUCT_PAT = re.compile(r"单文件|index\.html|网页|页面|\.html|\.css|\.js|应用|小程序|网站", re.I)
+# 判断"这是谁的任务"只看主旨区，不看全文
+_HEAD_CHARS = 400
 
 
 def _is_executor_task(requirement: str) -> bool:
@@ -388,6 +392,10 @@ def _is_executor_task(requirement: str) -> bool:
     判定不能要求必须出现"开发/实现"动词 —— 需求常常只是名词短语
     （"番茄钟网页应用：单文件 index.html"），那样会把真实执行岗误判成非执行岗。
     改为：只要没被明确标记为审核/派活/文档类，且有产出迹象，就算执行岗。
+
+    只读开头一段（``_HEAD_CHARS``）：评审节点的描述会把下游子任务的需求与
+    验收标准整段抄进来，动辄两万字，全文匹配必然捞到"写入文件"这类动词，
+    于是评审岗被判成执行岗，然后被报「读了很多次却不动手」——实测真发生过。
     """
     req = requirement or ""
     if not req:
@@ -395,12 +403,13 @@ def _is_executor_task(requirement: str) -> bool:
     # 系统生成的故障通知不是人下的任务，不参与方向判断
     if req.lstrip().startswith("[Child Task Failure]") or "child tasks have failed" in req[:200]:
         return False
-    if _NON_EXEC_PAT.search(req) and not _EXEC_PAT.search(req):
+    head = req[:_HEAD_CHARS]
+    if _NON_EXEC_PAT.search(head) and not _EXEC_PAT.search(head):
         return False
     # 提到具体产物形态，视为动手任务
-    if re.search(r"单文件|index\.html|网页|页面|\.html|\.css|\.js|应用|小程序|网站", req, re.I):
+    if _PRODUCT_PAT.search(head):
         return True
-    return bool(_EXEC_PAT.search(req))
+    return bool(_EXEC_PAT.search(head))
 
 
 def _check_direction(requirement: str, ops: List[Dict[str, Any]],

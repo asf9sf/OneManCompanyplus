@@ -466,6 +466,22 @@ class TestIsExecutorTask:
         """既要评审又要改代码时，按执行岗算 —— 它确实会动手。"""
         assert w._is_executor_task("复核并修复 index.html 的问题") is True
 
+    def test_review_node_with_copied_downstream_requirements(self):
+        """评审节点的描述会把下游需求整段抄进来（实测两万字）。
+
+        全文匹配必然捞到"写入文件"这类动词，于是评审岗被判成执行岗，
+        再被报「读了很多次却不动手」—— 这条用例锁住这个真实误报。
+        """
+        req = ("以下子任务需要评审：\n\n" + "子任务说明行。\n" * 80
+               + "下游要求：写入文件后需要复核，并在报告里给出结论。")
+        assert len(req) > w._HEAD_CHARS + 100
+        assert w._is_executor_task(req) is False
+
+    def test_executor_keyword_past_header_still_detected(self):
+        """关键词落在开头附近时要认出来，别把主旨判丢了。"""
+        req = "实现一个番茄钟：单文件 index.html，" + "细节说明。" * 200
+        assert w._is_executor_task(req) is True
+
 
 class TestCheckDirection:
     def test_single_file_split(self):
