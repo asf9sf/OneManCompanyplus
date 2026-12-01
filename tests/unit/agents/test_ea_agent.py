@@ -62,7 +62,7 @@ class TestEAAgentInit:
         from onemancompany.core.config import EA_ID
 
         monkeypatch.setattr(base_mod, "make_llm", lambda eid: MagicMock())
-        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools: MagicMock())
+        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools, **kw: MagicMock())
 
         from onemancompany.agents.ea_agent import EAAgent
         agent = EAAgent()
@@ -87,7 +87,7 @@ class TestEAAgentBuildPrompt:
         monkeypatch.setattr(base_mod, "load_employee_skills", lambda eid: {})
         monkeypatch.setattr(base_mod, "EMPLOYEES_DIR", Path("/nonexistent"))
         monkeypatch.setattr(base_mod, "SHARED_PROMPTS_DIR", Path("/nonexistent"))
-        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools: MagicMock())
+        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools, **kw: MagicMock())
 
         from onemancompany.agents.ea_agent import EAAgent
         return EAAgent()
@@ -147,7 +147,7 @@ class TestEARoleIdentity:
         from onemancompany.core import config as config_mod
 
         monkeypatch.setattr(base_mod, "make_llm", lambda eid: MagicMock())
-        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools: MagicMock())
+        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools, **kw: MagicMock())
         monkeypatch.setattr(config_mod, "EMPLOYEES_DIR", Path("/nonexistent"))
 
         from onemancompany.agents.ea_agent import EAAgent
@@ -163,7 +163,7 @@ class TestEARoleIdentity:
         from onemancompany.core import config as config_mod
 
         monkeypatch.setattr(base_mod, "make_llm", lambda eid: MagicMock())
-        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools: MagicMock())
+        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools, **kw: MagicMock())
 
         # First create the agent with a nonexistent dir (same as no_guide test)
         monkeypatch.setattr(config_mod, "EMPLOYEES_DIR", Path("/nonexistent"))
@@ -224,7 +224,7 @@ class TestEAAgentRun:
         final_msg.content = "Routed task to COO"
         mock_agent = MagicMock()
         mock_agent.ainvoke = AsyncMock(return_value={"messages": [final_msg]})
-        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools: mock_agent)
+        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools, **kw: mock_agent)
 
         from onemancompany.agents.ea_agent import EAAgent
         agent = EAAgent()
@@ -270,7 +270,7 @@ class TestEAAgentRun:
 
         mock_agent = MagicMock()
         mock_agent.ainvoke = spy_ainvoke
-        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools: mock_agent)
+        monkeypatch.setattr(ea_mod, "create_react_agent", lambda model, tools, **kw: mock_agent)
 
         from onemancompany.agents.ea_agent import EAAgent
         agent = EAAgent()

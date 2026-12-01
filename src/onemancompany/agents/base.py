@@ -649,35 +649,63 @@ class BaseAgentRunner:
     _agent_tools = None  # cached tools list for agent rebuild
     _last_usage: dict = {}  # token usage from last run_streamed() call
 
-    def _refresh_agent(self) -> None:
+    def _refresh_agent(self, checkpointer=None) -> None:
         """Rebuild the LangGraph agent with a fresh LLM instance.
 
         Called before each task execution so that model changes in
         profile.yaml take effect without server restart.
+
+        ``checkpointer`` 传了才落图状态（见 core/agent_state.py）；不传就是
+        老行为 —— 状态只在内存里，进程一崩就没了。
         """
         if self._agent_tools is None:
             return  # subclass didn't store tools — skip refresh
+        kwargs = {"checkpointer": checkpointer} if checkpointer is not None else {}
         self._agent = create_react_agent(
             model=make_llm(self.employee_id),
             tools=self._agent_tools,
+            **kwargs,
         )
+
+    @staticmethod
+    def _current_node_id() -> str:
+        """当前正在执行的节点 ID（不在任务里就是空串）。"""
+        try:
+            from onemancompany.core.agent_loop import _current_task_id
+
+            return _current_task_id.get("") or ""
+        except Exception:  # pragma: no cover - 循环导入兜底
+            return ""
 
     async def _publish(self, event_type: str, payload: dict) -> None:
         await event_bus.publish(
             CompanyEvent(type=event_type, payload=payload, agent=self.role)
         )
 
-    async def run_streamed(self, task: str, on_log=None) -> str:
+    async def run_streamed(self, task: str, on_log=None, thread_id: str | None = None) -> str:
         """Run agent with streaming, calling on_log(type, content) for each LLM step.
 
         Uses astream_events to capture LLM input/output and tool calls in real time,
         then returns the final AI message content.
         Falls back to regular run() if _agent is not set or on_log is None.
+
+        ``thread_id`` 为空时按当前节点自动决定：分叉重跑过的节点沿用源节点的
+        thread（接着上次的图状态跑），其余节点每次新开 —— 见 agent_state。
         """
         if not on_log:
-            return await self.run(task)  # run() calls _refresh_agent()
+            return await self.run(task, thread_id=thread_id)  # run() calls _refresh_agent()
 
-        self._refresh_agent()
+        from onemancompany.core import agent_state
+
+        node_id = self._current_node_id()
+        if thread_id is None:
+            thread_id = agent_state.resolve_thread_id(node_id)
+        saver = await agent_state.acquire()
+        self._refresh_agent(checkpointer=saver)
+        run_config = {
+            "recursion_limit": 50,
+            "configurable": {"thread_id": thread_id},
+        }
         from langchain_core.messages import HumanMessage, SystemMessage
 
         self._set_status(STATUS_WORKING)
@@ -729,7 +757,7 @@ class BaseAgentRunner:
         heartbeat_task = asyncio.create_task(_heartbeat_loop())
         try:
             async for event in self._agent.astream_events(
-                messages_input, version="v2", config={"recursion_limit": 50},
+                messages_input, version="v2", config=run_config,
             ):
                 kind = event.get("event", "")
                 data = event.get("data", {})
@@ -821,6 +849,7 @@ class BaseAgentRunner:
             heartbeat_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await heartbeat_task
+            await agent_state.release(saver)
 
         # If no text content from LLM, synthesize from last tool calls
         if not final_content.strip() and last_tool_calls:  # pragma: no cover
@@ -1353,8 +1382,14 @@ class EmployeeAgent(BaseAgentRunner):
         """No longer needed — all company tools are available to all employees."""
         return ""
 
-    async def run(self, task: str) -> str:
-        self._refresh_agent()
+    async def run(self, task: str, thread_id: str | None = None) -> str:
+        from onemancompany.core import agent_state
+
+        node_id = self._current_node_id()
+        if thread_id is None:
+            thread_id = agent_state.resolve_thread_id(node_id)
+        saver = await agent_state.acquire()
+        self._refresh_agent(checkpointer=saver)
         self._set_status(STATUS_WORKING)
         await self._publish("agent_thinking", {"message": f"{self.role} analyzing: {task}"})
 
@@ -1362,7 +1397,13 @@ class EmployeeAgent(BaseAgentRunner):
             SystemMessage(content=self._build_full_prompt()),
             HumanMessage(content=task),
         ]
-        result = await self._agent.ainvoke({"messages": initial_msgs})
+        try:
+            result = await self._agent.ainvoke(
+                {"messages": initial_msgs},
+                config={"configurable": {"thread_id": thread_id}},
+            )
+        finally:
+            await agent_state.release(saver)
 
         usage_info = self._extract_and_record_usage(result)
         final = extract_final_content(result)

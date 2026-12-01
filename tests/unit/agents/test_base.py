@@ -760,7 +760,7 @@ class TestEmployeeAgent:
         mock_agent = MagicMock()
         monkeypatch.setattr(
             "onemancompany.agents.base.create_react_agent",
-            lambda model, tools: mock_agent,
+            lambda model, tools, **kw: mock_agent,
         )
         return cs, emp, mock_agent
 
@@ -791,7 +791,7 @@ class TestEmployeeAgent:
         monkeypatch.setattr(base_mod, "make_llm", lambda eid: MagicMock())
         monkeypatch.setattr(
             "onemancompany.agents.base.create_react_agent",
-            lambda model, tools: MagicMock(),
+            lambda model, tools, **kw: MagicMock(),
         )
 
         from onemancompany.agents.base import EmployeeAgent
@@ -815,7 +815,7 @@ class TestEmployeeAgent:
         monkeypatch.setattr(base_mod, "make_llm", lambda eid: MagicMock())
         monkeypatch.setattr(
             "onemancompany.agents.base.create_react_agent",
-            lambda model, tools: MagicMock(),
+            lambda model, tools, **kw: MagicMock(),
         )
 
         from onemancompany.agents.base import EmployeeAgent
@@ -952,7 +952,7 @@ class TestEmployeeAgent:
         monkeypatch.setattr(base_mod, "make_llm", lambda eid: MagicMock())
         monkeypatch.setattr(
             "onemancompany.agents.base.create_react_agent",
-            lambda model, tools: MagicMock(),
+            lambda model, tools, **kw: MagicMock(),
         )
 
         from onemancompany.agents.base import EmployeeAgent
@@ -1544,7 +1544,7 @@ class TestUnauthorizedToolsSectionEmpty:
         monkeypatch.setattr(base_mod, "make_llm", lambda eid: MagicMock())
         monkeypatch.setattr(
             "onemancompany.agents.base.create_react_agent",
-            lambda model, tools: MagicMock(),
+            lambda model, tools, **kw: MagicMock(),
         )
 
         agent = EmployeeAgent("00010")

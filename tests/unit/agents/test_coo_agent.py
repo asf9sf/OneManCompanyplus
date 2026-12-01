@@ -771,7 +771,7 @@ class TestCOOAgent:
         monkeypatch.setattr(base_mod, "load_employee_skills", lambda eid: {})
         monkeypatch.setattr(base_mod, "EMPLOYEES_DIR", Path("/nonexistent"))
         monkeypatch.setattr(base_mod, "SHARED_PROMPTS_DIR", Path("/nonexistent"))
-        monkeypatch.setattr(coo_mod, "create_react_agent", lambda model, tools: MagicMock())
+        monkeypatch.setattr(coo_mod, "create_react_agent", lambda model, tools, **kw: MagicMock())
 
         from onemancompany.agents.coo_agent import COOAgent
         return COOAgent()
@@ -850,7 +850,7 @@ class TestCOOAgent:
         final_msg.content = "Dispatched to engineer"
         mock_agent = MagicMock()
         mock_agent.ainvoke = AsyncMock(return_value={"messages": [final_msg]})
-        monkeypatch.setattr(coo_mod, "create_react_agent", lambda model, tools: mock_agent)
+        monkeypatch.setattr(coo_mod, "create_react_agent", lambda model, tools, **kw: mock_agent)
 
         from onemancompany.agents.coo_agent import COOAgent
         agent = COOAgent()

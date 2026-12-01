@@ -1451,9 +1451,11 @@ class TestExecuteHireAdditional:
         emp_dir = tmp_path / "employees" / emp.id
         launch_path = emp_dir / "launch.sh"
         assert launch_path.exists()
-        # Should be executable
+        # 可执行位只在 POSIX 上有意义（Windows 的 chmod 不置位）
+        import os
         import stat
-        assert launch_path.stat().st_mode & stat.S_IXUSR
+        if os.name != "nt":
+            assert launch_path.stat().st_mode & stat.S_IXUSR
 
     @pytest.mark.asyncio
     async def test_hire_copies_heartbeat_sh(self, tmp_path, monkeypatch):
@@ -1471,8 +1473,10 @@ class TestExecuteHireAdditional:
         emp_dir = tmp_path / "employees" / emp.id
         hb_path = emp_dir / "heartbeat.sh"
         assert hb_path.exists()
+        import os
         import stat
-        assert hb_path.stat().st_mode & stat.S_IXUSR
+        if os.name != "nt":
+            assert hb_path.stat().st_mode & stat.S_IXUSR
 
     @pytest.mark.asyncio
     async def test_hire_non_openrouter_computes_salary(self, tmp_path, monkeypatch):

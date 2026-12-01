@@ -511,6 +511,73 @@ async def edit(
     }
 
 
+def _kill_process_tree(pid: int) -> None:
+    """连壳带孙进程一起杀。
+
+    ``subprocess.run(timeout=)`` 只杀 shell 本身：``cmd.exe`` 死了，它拉起的
+    node/python 还活着并且占着 stdout 管道，``communicate()`` 就会一直等 EOF —
+    表现就是"命令超时了但工具再也不返回"。这里按进程树杀。
+    """
+    import os
+    import subprocess
+
+    if not pid:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
+                capture_output=True,
+                timeout=10,
+            )
+        else:
+            import signal
+
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+    except Exception as exc:  # pragma: no cover - 平台差异兜底
+        logger.warning("[bash] kill tree {} failed: {}", pid, exc)
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=10)
+            else:
+                import signal
+
+                os.kill(pid, signal.SIGKILL)
+        except Exception:  # pragma: no cover - 已经没了就算了
+            pass
+
+
+def _run_shell_sync(command: str, cwd: str, timeout_seconds: int) -> tuple[int, bytes, bytes]:
+    """跑一条 shell 命令，超时把整棵进程树干掉（在 executor 线程里跑）。"""
+    import os
+    import subprocess
+
+    kwargs: dict = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        kwargs["start_new_session"] = True  # 让孙进程留在自己的进程组里，好整组杀
+
+    proc = subprocess.Popen(
+        command,
+        shell=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=cwd,
+        **kwargs,
+    )
+    try:
+        out, err = proc.communicate(timeout=timeout_seconds)
+        return proc.returncode, out or b"", err or b""
+    except subprocess.TimeoutExpired:
+        _kill_process_tree(proc.pid)
+        try:
+            out, err = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:  # pragma: no cover - 极端情况
+            out, err = b"", b""
+        raise subprocess.TimeoutExpired(command, timeout_seconds, output=out, stderr=err)
+
+
 @tool
 async def bash(
     command: str,
@@ -573,23 +640,19 @@ async def bash(
         return raw.decode("utf-8", errors="replace")
 
     try:
-        proc = await asyncio.get_event_loop().run_in_executor(
+        returncode, stdout_raw, stderr_raw = await asyncio.get_event_loop().run_in_executor(
             None,
-            lambda: subprocess.run(
-                command,
-                shell=True,
-                capture_output=True,
-                # 注意：这里刻意不用 text=True，见 _decode 说明
-                timeout=timeout_seconds,
-                cwd=_workdir,
-            ),
+            _run_shell_sync,
+            command,
+            _workdir,
+            timeout_seconds,
         )
         return _limit_result({
             "status": "ok",
-            "returncode": proc.returncode,
+            "returncode": returncode,
             "cwd": _workdir,
-            "stdout": _decode(proc.stdout),
-            "stderr": _decode(proc.stderr),
+            "stdout": _decode(stdout_raw),
+            "stderr": _decode(stderr_raw),
         }, "bash")
     except subprocess.TimeoutExpired:
         return _tool_error(f"Command timed out after {timeout_seconds}s", hint="Increase timeout_seconds or simplify the command.")

@@ -356,3 +356,10 @@ def _isolate_disk_writes(tmp_path, monkeypatch):
     # Redirect task_persistence's EMPLOYEES_DIR (used by persist_task to write
     # task YAML files to employees/{id}/tasks/)
     monkeypatch.setattr(tp_mod, "EMPLOYEES_DIR", emp_dir)
+
+    # 图状态检查点（core/agent_state）：单测默认关闭，既不落 sqlite 也不写
+    # thread 登记表；要验证的用例自己 reopen（见 test_agent_state.py）。
+    import onemancompany.core.agent_state as _agent_state
+
+    monkeypatch.setattr(_agent_state, "_runtime_dir", lambda: tmp_path / "_agent_state")
+    monkeypatch.setenv(_agent_state.ENV_DISABLE, "0")

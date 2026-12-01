@@ -4284,6 +4284,8 @@ async def resume_iteration_from_checkpoint(
     except Exception as exc:
         raise HTTPException(status_code=400, detail="seq 必须是整数") from exc
     rollback = bool(body.get("rollback"))
+    # 是否复用源节点的图状态（LangGraph thread），真正"接着断点跑"
+    use_saved_state = bool(body.get("use_saved_state"))
 
     if not node_id or seq <= 0:
         raise HTTPException(status_code=400, detail="需要 node_id 与 seq")
@@ -4367,6 +4369,15 @@ async def resume_iteration_from_checkpoint(
         _save_project_tree(str(pdir), tree)
 
     # 3. 排入执行队列
+    state_reused = False
+    if use_saved_state:
+        from onemancompany.core import agent_state
+
+        # 复用源节点那条 thread：新节点一开始就带着原来的消息历史与工具结果
+        state_reused = agent_state.bind_resume(child.id, node_id)
+        if not state_reused:
+            logger.info("[resume] 源节点 {} 没有可复用的执行状态，按全新重跑", node_id)
+
     scheduled = False
     try:
         from onemancompany.core.agent_loop import employee_manager
@@ -4390,6 +4401,7 @@ async def resume_iteration_from_checkpoint(
             "rollback": rolled_back,
             "git_sha": git_sha,
             "scheduled": scheduled,
+            "state_reused": state_reused,
         },
     )
 
@@ -4405,6 +4417,7 @@ async def resume_iteration_from_checkpoint(
         "rolled_back": rolled_back,
         "git_sha": git_sha,
         "scheduled": scheduled,
+        "state_reused": state_reused,
         "prompt_preview": prompt[:600],
     }
 

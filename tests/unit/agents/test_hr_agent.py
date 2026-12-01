@@ -468,7 +468,7 @@ class TestHRAgentInit:
         mock_llm = MagicMock()
         mock_graph = MagicMock()
         monkeypatch.setattr(hr_agent, "make_llm", lambda eid: mock_llm)
-        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools: mock_graph)
+        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools, **kw: mock_graph)
 
         agent = hr_agent.HRAgent()
 
@@ -488,7 +488,7 @@ class TestHRAgentBuildPrompt:
         mock_llm = MagicMock()
         mock_graph = MagicMock()
         monkeypatch.setattr(hr_agent, "make_llm", lambda eid: mock_llm)
-        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools: mock_graph)
+        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools, **kw: mock_graph)
 
         agent = hr_agent.HRAgent()
 
@@ -522,7 +522,7 @@ class TestHRAgentRun:
         mock_llm = MagicMock()
         mock_graph = MagicMock()
         monkeypatch.setattr(hr_agent, "make_llm", lambda eid: mock_llm)
-        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools: mock_graph)
+        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools, **kw: mock_graph)
 
         agent = hr_agent.HRAgent()
         agent._publish = AsyncMock()
@@ -559,7 +559,7 @@ class TestHRAgentRunStreamed:
         mock_llm = MagicMock()
         mock_graph = MagicMock()
         monkeypatch.setattr(hr_agent, "make_llm", lambda eid: mock_llm)
-        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools: mock_graph)
+        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools, **kw: mock_graph)
 
         agent = hr_agent.HRAgent()
         agent._publish = AsyncMock()
@@ -595,7 +595,7 @@ class TestHRAgentRunQuarterlyReview:
         mock_llm = MagicMock()
         mock_graph = MagicMock()
         monkeypatch.setattr(hr_agent, "make_llm", lambda eid: mock_llm)
-        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools: mock_graph)
+        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools, **kw: mock_graph)
 
         agent = hr_agent.HRAgent()
 
@@ -633,7 +633,7 @@ class TestHRAgentRunQuarterlyReview:
         mock_llm = MagicMock()
         mock_graph = MagicMock()
         monkeypatch.setattr(hr_agent, "make_llm", lambda eid: mock_llm)
-        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools: mock_graph)
+        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools, **kw: mock_graph)
 
         agent = hr_agent.HRAgent()
 
@@ -662,7 +662,7 @@ class TestHRAgentRunQuarterlyReview:
         mock_llm = MagicMock()
         mock_graph = MagicMock()
         monkeypatch.setattr(hr_agent, "make_llm", lambda eid: mock_llm)
-        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools: mock_graph)
+        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools, **kw: mock_graph)
 
         agent = hr_agent.HRAgent()
         agent.run = AsyncMock(return_value="no employees")
@@ -993,7 +993,7 @@ class TestRunStreamedBatchStashing:
         mock_llm = MagicMock()
         mock_graph = MagicMock()
         monkeypatch.setattr(hr_agent, "make_llm", lambda eid: mock_llm)
-        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools: mock_graph)
+        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools, **kw: mock_graph)
 
         agent = hr_agent.HRAgent()
         agent._publish = AsyncMock()
@@ -1299,7 +1299,7 @@ class TestHREdgeCases:
         from onemancompany.core import config as config_mod
 
         monkeypatch.setattr(base_mod, "make_llm", lambda eid: MagicMock())
-        monkeypatch.setattr(hr_mod, "create_react_agent", lambda model, tools: MagicMock())
+        monkeypatch.setattr(hr_mod, "create_react_agent", lambda model, tools, **kw: MagicMock())
         monkeypatch.setattr(config_mod, "EMPLOYEES_DIR", Path("/nonexistent"))
 
         from onemancompany.agents.hr_agent import HRAgent
@@ -1325,7 +1325,7 @@ class TestHREdgeCases:
         monkeypatch.setattr(base_mod, "load_employee_skills", lambda eid: {})
         monkeypatch.setattr(base_mod, "EMPLOYEES_DIR", Path("/nonexistent"))
         monkeypatch.setattr(base_mod, "SHARED_PROMPTS_DIR", Path("/nonexistent"))
-        monkeypatch.setattr(hr_mod, "create_react_agent", lambda model, tools: MagicMock())
+        monkeypatch.setattr(hr_mod, "create_react_agent", lambda model, tools, **kw: MagicMock())
 
         # Mock store to return only CEO
         mock_store = MagicMock()
@@ -1359,7 +1359,7 @@ class TestHREdgeCases:
         monkeypatch.setattr(base_mod, "load_employee_skills", lambda eid: {})
         monkeypatch.setattr(base_mod, "EMPLOYEES_DIR", Path("/nonexistent"))
         monkeypatch.setattr(base_mod, "SHARED_PROMPTS_DIR", Path("/nonexistent"))
-        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools: MagicMock())
+        monkeypatch.setattr(hr_agent, "create_react_agent", lambda model, tools, **kw: MagicMock())
 
         agent = hr_agent.HRAgent()
 
