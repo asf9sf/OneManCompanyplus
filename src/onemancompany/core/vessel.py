@@ -637,6 +637,38 @@ def _parse_holding_metadata(result: str | None) -> dict | None:
     return meta
 
 
+_HOLDING_PROBE_PREFIXES = ("[cron:holding_", "[cron:reply_")
+
+
+def _is_holding_probe(description: str | None) -> bool:
+    """这个节点是不是 HOLDING watchdog 自己派出去的那次巡检。
+
+    巡检任务的描述由 ``_setup_holding_watchdog_by_id`` 生成，固定以
+    ``[cron:holding_<task_id>]`` 或 ``[cron:reply_<task_id>]`` 开头。
+    """
+    desc = (description or "").lstrip()
+    return desc.startswith(_HOLDING_PROBE_PREFIXES)
+
+
+def _has_actionable_holding_meta(meta: dict | None) -> bool:
+    """HOLDING 是否带了「等什么」的信息。
+
+    只有 ``interval``（甚至什么都没有）说明 agent 既没说等什么、也没说等谁，
+    挂上 watchdog 也只能每 5 分钟问一次「好了吗」，永远等不到答案。
+    """
+    if not meta:
+        return False
+    return any(key.strip() and key.strip() != "interval" for key in meta)
+
+
+def _strip_holding_prefix(result: str | None) -> str:
+    """去掉 ``__HOLDING:...`` 首行，留下 agent 真正写的内容。"""
+    if not result or not result.startswith("__HOLDING:"):
+        return result or ""
+    parts = result.split("\n", 1)
+    return parts[1] if len(parts) > 1 else ""
+
+
 
 # ---------------------------------------------------------------------------
 # Execution Harness — pluggable execution backends (was: Launcher)
@@ -2084,6 +2116,31 @@ class EmployeeManager:
                     f"Tool-requested HOLDING: {node.hold_reason}",
                 )
 
+            # 巡检任务（watchdog 自己派出去的）不能再变成一个新的 HOLDING。
+            # 它的语义是「原来那个还在等」，再生一个 watchdog 就是 5 分钟一代的
+            # 指数增殖：实测单个 task 被巡检 67 次、派生 9 个独立 holding。
+            skip_watchdog = False
+            if holding_meta is not None and _is_holding_probe(node.description):
+                self._log_node(
+                    employee_id, entry.node_id, "holding_probe",
+                    "巡检任务回报仍在等待；由原 watchdog 继续，不再派生新的",
+                )
+                node.result = _strip_holding_prefix(node.result)
+                holding_meta = None
+            elif holding_meta is not None and not _has_actionable_holding_meta(holding_meta):
+                # 只有 interval 或压根没写内容：没说等什么、也没说等谁，
+                # watchdog 每 5 分钟问一次「好了吗」永远问不出结果。
+                # 仍然标记 HOLDING（不丢任务），交给 holding_timeout_sweep 兜底。
+                logger.warning(
+                    "[HOLDING] employee={} node={} 未声明等待条件（meta={}），不挂周期巡检",
+                    employee_id, entry.node_id, holding_meta,
+                )
+                self._log_node(
+                    employee_id, entry.node_id, "holding_unbounded",
+                    f"未声明等待条件，不挂周期巡检: {holding_meta}",
+                )
+                skip_watchdog = True
+
             # System nodes (REVIEW, WATCHDOG_NUDGE) never HOLD — always auto-finish
             if holding_meta is not None and node.node_type not in SYSTEM_NODE_TYPES:
                 logger.debug("[TASK LIFECYCLE] employee={} node={} → HOLDING meta={}",
@@ -2093,7 +2150,7 @@ class EmployeeManager:
                 save_tree_async(entry.tree_path)
                 # Auto-resume HOLDING (e.g. ceo_request): skip watchdog when the
                 # resume is handled by another code path (routes.py, etc.)
-                if not holding_meta.get("no_watchdog"):
+                if not holding_meta.get("no_watchdog") and not skip_watchdog:
                     self._setup_holding_watchdog_by_id(employee_id, entry.node_id, node.created_at, holding_meta)
                 self._log_node(employee_id, entry.node_id, "holding", f"Task entered HOLDING: {holding_meta}")
             else:

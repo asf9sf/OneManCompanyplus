@@ -59,8 +59,25 @@ async def execute_fire(employee_id: str, reason: str = "CEO decision") -> dict:
             running.cancel()
             employee_manager._running_tasks.pop(employee_id, None)
         employee_manager.unregister(employee_id)
+        # unregister 只清执行器，不清调度表；被解雇者的排队任务留着也没人捞
+        dropped = len(employee_manager._schedule.pop(employee_id, []) or [])
+        if dropped:
+            logger.info("Dropped {} queued task(s) for fired employee {}", dropped, employee_id)
     except Exception:
         logger.debug("No agent loop to stop for %s", employee_id)
+
+    # 停掉该员工所有 cron。cron 是常驻内存的 asyncio 任务，把员工目录挪到
+    # ex-employees 并不会让它们停下来 —— 不在这里停，它们会继续给一个已经
+    # 不存在的员工派活，任务进队列却永远没人执行。
+    try:
+        from onemancompany.core.automation import stop_all_crons_for_employee
+
+        stopped = stop_all_crons_for_employee(employee_id)
+        if stopped.get("count"):
+            logger.info("Stopped {} cron(s) for fired employee {}: {}",
+                        stopped["count"], employee_id, stopped.get("stopped"))
+    except Exception as e:
+        logger.warning("Failed to stop crons for fired employee {}: {}", employee_id, e)
 
     # Unregister employee from any central custom tools
     try:

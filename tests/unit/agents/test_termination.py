@@ -300,3 +300,79 @@ class TestFireEdgeCases:
 
         result = await term_mod.execute_fire("00010")
         assert result["status"] == "fired"
+
+
+class TestFireCleansUpBackgroundWork:
+    """解雇必须把后台的 cron 和排队任务一起收掉。
+
+    真实事故：某员工被解雇后，目录挪进了 ex-employees，但它名下的 5 条
+    holding cron 还活在内存里，继续每 5 分钟给一个已经不存在的员工派活，
+    任务进队列却永远没人执行，把 agent 槽位一直占着。
+    """
+
+    @pytest.mark.asyncio
+    async def test_fire_stops_all_crons(self, monkeypatch):
+        from onemancompany.agents import termination as term_mod
+        from onemancompany.core import automation as auto_mod
+
+        cs = _make_cs()
+        cs.employees["00011"] = _make_emp("00011", level=1)
+        monkeypatch.setattr(term_mod, "company_state", cs)
+        monkeypatch.setattr(state_mod, "company_state", cs)
+        monkeypatch.setattr(term_mod, "move_employee_to_ex", lambda eid: True)
+        monkeypatch.setattr(term_mod, "compute_layout", lambda cs: {})
+        monkeypatch.setattr(term_mod, "event_bus", MagicMock(publish=AsyncMock()))
+        monkeypatch.setattr(term_mod._store, "append_activity", AsyncMock())
+
+        stopped = []
+        monkeypatch.setattr(
+            auto_mod, "stop_all_crons_for_employee",
+            lambda eid: stopped.append(eid) or {"status": "ok", "count": 2},
+        )
+
+        await term_mod.execute_fire("00011", reason="cleanup test")
+        assert stopped == ["00011"], "解雇必须停掉该员工全部 cron"
+
+    @pytest.mark.asyncio
+    async def test_fire_drops_queued_tasks(self, monkeypatch):
+        from onemancompany.agents import termination as term_mod
+        from onemancompany.core.vessel import employee_manager
+
+        cs = _make_cs()
+        cs.employees["00012"] = _make_emp("00012", level=1)
+        monkeypatch.setattr(term_mod, "company_state", cs)
+        monkeypatch.setattr(state_mod, "company_state", cs)
+        monkeypatch.setattr(term_mod, "move_employee_to_ex", lambda eid: True)
+        monkeypatch.setattr(term_mod, "compute_layout", lambda cs: {})
+        monkeypatch.setattr(term_mod, "event_bus", MagicMock(publish=AsyncMock()))
+        monkeypatch.setattr(term_mod._store, "append_activity", AsyncMock())
+
+        employee_manager._schedule["00012"] = [MagicMock(), MagicMock()]
+        try:
+            await term_mod.execute_fire("00012", reason="cleanup test")
+            assert "00012" not in employee_manager._schedule
+        finally:
+            employee_manager._schedule.pop("00012", None)
+
+    @pytest.mark.asyncio
+    async def test_cron_stop_failure_does_not_block_fire(self, monkeypatch):
+        """cron 停不掉也不能拦着解雇 —— 人已经走了，留着更糟。"""
+        from onemancompany.agents import termination as term_mod
+        from onemancompany.core import automation as auto_mod
+
+        cs = _make_cs()
+        cs.employees["00013"] = _make_emp("00013", level=1)
+        monkeypatch.setattr(term_mod, "company_state", cs)
+        monkeypatch.setattr(state_mod, "company_state", cs)
+        monkeypatch.setattr(term_mod, "move_employee_to_ex", lambda eid: True)
+        monkeypatch.setattr(term_mod, "compute_layout", lambda cs: {})
+        monkeypatch.setattr(term_mod, "event_bus", MagicMock(publish=AsyncMock()))
+        monkeypatch.setattr(term_mod._store, "append_activity", AsyncMock())
+
+        def _boom(eid):
+            raise RuntimeError("automation store locked")
+
+        monkeypatch.setattr(auto_mod, "stop_all_crons_for_employee", _boom)
+
+        result = await term_mod.execute_fire("00013")
+        assert result["status"] == "fired"
