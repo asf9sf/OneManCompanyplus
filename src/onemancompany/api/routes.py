@@ -445,7 +445,7 @@ async def get_bootstrap() -> dict:
     for p in all_projects:
         if p.get("is_named"):
             continue
-        if p.get("status") == "archived":
+        if p.get("status") in ("archived", "closed"):
             continue
         status = _normalize_project_status(p.get("status", ""))
         tasks.append({
@@ -3221,6 +3221,117 @@ async def archive_project_endpoint(project_id: str) -> dict:
     return {"status": "archived", "project_id": project_id, "tasks_cancelled": total_cancelled}
 
 
+@router.get("/api/projects/closed")
+async def list_closed_projects_endpoint() -> dict:
+    """已关闭 / 已归档的工作区列表（用于「已关闭」面板恢复）。"""
+    from onemancompany.core.project_archive import list_closed_projects
+    return {"projects": list_closed_projects()}
+
+
+@router.post("/api/projects/{project_id}/close")
+async def close_workspace_endpoint(project_id: str) -> dict:
+    """关闭工作区：代码与记录都保留，只把它从界面上摘掉，可随时重新打开。
+
+    与删除的区别：不删任何文件、不动源码目录、不删产品 worktree。
+    与归档的区别：归档会清理产品 worktree（代码可能跟着没），这里不清理。
+    """
+    from onemancompany.core.project_archive import close_workspace, load_named_project
+
+    proj = load_named_project(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # 先停任务，否则关掉界面后 agent 还会继续往这个目录写文件
+    from onemancompany.core.agent_loop import employee_manager
+    total_cancelled = 0
+    for iter_id in proj.get("iterations", []) or []:
+        total_cancelled += employee_manager.abort_project(f"{project_id}/{iter_id}")
+
+    close_workspace(project_id)
+
+    # 会话标成 closed：左侧项目区靠 list_by_phase 取数，关掉即消失。
+    # 只改 meta.phase，messages.yaml 一个字节都不动。
+    closed_convs = 0
+    try:
+        from onemancompany.core.conversation import get_conversation_service
+
+        service = get_conversation_service()
+        for conv in list(service.list_by_phase(type="project")):
+            if (conv.project_id or "").split("/")[0] != project_id:
+                continue
+            try:
+                await service.close(conv.id)
+                closed_convs += 1
+            except Exception as exc:  # 单个会话关不掉不影响其它
+                logger.warning("[close] 关闭会话 {} 失败: {}", conv.id, exc)
+    except Exception as exc:  # pragma: no cover - 会话服务异常不阻塞关闭
+        logger.warning("[close] 关闭项目 {} 的会话失败: {}", project_id, exc)
+
+    logger.info(
+        "[close] 关闭工作区 {} — 停止 {} 个任务，隐藏 {} 个会话（代码保留）",
+        project_id, total_cancelled, closed_convs,
+    )
+    await event_bus.publish(CompanyEvent(type=EventType.STATE_SNAPSHOT, payload={}, agent=SYSTEM_AGENT))
+    return {
+        "status": "closed",
+        "project_id": project_id,
+        "tasks_cancelled": total_cancelled,
+        "conversations_hidden": closed_convs,
+        "message": "工作区已关闭，代码和记录都还在，可从「已关闭」重新打开",
+    }
+
+
+@router.post("/api/projects/{project_id}/reopen")
+async def reopen_workspace_endpoint(project_id: str) -> dict:
+    """重新打开已关闭（或历史归档）的工作区：恢复项目与会话。"""
+    from onemancompany.core.project_archive import (
+        PROJECT_STATUS_ACTIVE,
+        PROJECT_STATUS_ARCHIVED,
+        PROJECT_STATUS_CLOSED,
+        load_named_project,
+        reopen_workspace,
+    )
+
+    proj = load_named_project(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Project not found")
+    status = proj.get("status", PROJECT_STATUS_ACTIVE)
+    if status not in (PROJECT_STATUS_CLOSED, PROJECT_STATUS_ARCHIVED):
+        return {"status": status, "project_id": project_id, "reopened": False}
+
+    reopen_workspace(project_id)
+
+    restored = 0
+    try:
+        from onemancompany.core.conversation import get_conversation_service
+
+        service = get_conversation_service()
+        restored = service.reopen_by_project(project_id)
+        if restored == 0:
+            # 这个项目以前可能压根没会话（导入后没聊过），补一个，
+            # 否则左侧项目区还是看不到它。
+            from onemancompany.core.config import CEO_ID as _CEO_ID, EA_ID as _EA_ID
+
+            iters = proj.get("iterations") or []
+            if iters:
+                await service.get_or_create_project_conversation(
+                    f"{project_id}/{iters[-1]}", participants=[_CEO_ID, _EA_ID],
+                )
+                restored = 1
+    except Exception as exc:  # pragma: no cover
+        logger.warning("[close] 恢复项目 {} 的会话失败: {}", project_id, exc)
+
+    logger.info("[close] 重新打开工作区 {}（恢复 {} 个会话）", project_id, restored)
+    await event_bus.publish(CompanyEvent(type=EventType.STATE_SNAPSHOT, payload={}, agent=SYSTEM_AGENT))
+    return {
+        "status": "active",
+        "project_id": project_id,
+        "reopened": True,
+        "conversations_restored": restored,
+        "message": "工作区已重新打开",
+    }
+
+
 @router.post("/api/projects/gc")
 async def gc_orphan_project_dirs(dry_run: bool = False) -> dict:
     """清理项目库里「没有 project.yaml」的残留目录。
@@ -3657,7 +3768,7 @@ async def get_task_queue() -> list[dict]:
         # Skip v2 named projects (shown in PROJECTS panel)
         if p.get("is_named"):
             continue
-        if p.get("status") == "archived":
+        if p.get("status") in ("archived", "closed"):
             continue
         tree = _tree_summary(p["project_id"])
         # project.yaml is the single source of truth for status
@@ -7591,8 +7702,9 @@ async def list_ceo_sessions():
         proj = load_named_project(base_pid)
         if not proj:
             continue
-        # Skip archived projects (they're done)
-        if proj.get("status") == "archived":
+        # Skip archived / closed projects — 归档是已完成，关闭是「先收起工作区」，
+        # 两者都不该出现在左上角项目列表里（关闭的可在「已关闭」面板恢复）
+        if proj.get("status") in ("archived", "closed"):
             continue
         sessions.append({
             "project_id": pid,
@@ -7614,7 +7726,7 @@ async def list_ceo_sessions():
             pid = proj.get("project_id") or proj.get("id") or ""
             if not pid or pid in seen_bases:
                 continue
-            if proj.get("status") == "archived":
+            if proj.get("status") in ("archived", "closed"):
                 continue
             iters = proj.get("iterations") or []
             if not iters:
@@ -8381,6 +8493,10 @@ async def api_products_panel() -> dict:
     product_project_map: dict[str, list] = {}
     orphan_projects: list = []
     for p in all_projects:
+        # 已关闭工作区从产品面板（左上角项目区）里摘掉，代码仍在磁盘上，
+        # 从「已关闭」面板可以重新打开。
+        if p.get("status") == "closed":
+            continue
         pid = p.get("product_id", "")
         if pid:
             product_project_map.setdefault(pid, []).append(p)

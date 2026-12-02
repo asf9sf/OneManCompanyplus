@@ -63,6 +63,10 @@ _SKIP_DIR_NAMES = frozenset({
 # Project / iteration status strings (NOT TaskPhase — project-level lifecycle)
 PROJECT_STATUS_ACTIVE = "active"
 PROJECT_STATUS_ARCHIVED = "archived"
+# 「关闭工作区」：代码和全部记录都留在磁盘，只是从公司界面（左侧项目区、
+# 项目墙、CEO 会话列表）里暂时消失，随时可以 reopen。与 archived 的区别是
+# close 不做任何清理（archived 会顺手删掉产品 worktree），且一定可逆。
+PROJECT_STATUS_CLOSED = "closed"
 ITER_STATUS_IN_PROGRESS = "in_progress"
 ITER_STATUS_COMPLETED = "completed"
 ITER_STATUS_FAILED = "failed"
@@ -587,6 +591,53 @@ def archive_project(project_id: str) -> None:
         logger.debug("[archive] Could not close conversation for {}: {}", project_id, e)
 
 
+def close_workspace(project_id: str) -> dict | None:
+    """关闭工作区：代码与全部记录保留，只让它从公司界面上消失。
+
+    与 :func:`archive_project` 的关键区别——**这里绝不做任何清理**：
+    - 不碰 iteration.project_dir / imported_from 指向的源码目录；
+    - 不删产品 worktree（archived 会删，等于把代码弄丢）；
+    - 不删会话文件，只由调用方把会话标成 closed（可 reopen）。
+
+    返回更新后的 project 文档；项目不存在时返回 None。
+    """
+    proj = load_named_project(project_id)
+    if not proj:
+        return None
+    proj["status"] = PROJECT_STATUS_CLOSED
+    proj["closed_at"] = datetime.now().isoformat()
+    path = PROJECTS_DIR / project_id / PROJECT_YAML_FILENAME
+    lock = _get_project_lock(project_id)
+    with lock, open_utf(path, "w") as f:
+        yaml.dump(proj, f, allow_unicode=True, default_flow_style=False)
+    logger.info("[close] 已关闭工作区 {}（代码与记录全部保留）", project_id)
+    return proj
+
+
+def reopen_workspace(project_id: str) -> dict | None:
+    """重新打开一个已关闭（或历史归档）的工作区。幂等。"""
+    proj = load_named_project(project_id)
+    if not proj:
+        return None
+    proj["status"] = PROJECT_STATUS_ACTIVE
+    proj.pop("closed_at", None)
+    proj.pop("archived_at", None)
+    path = PROJECTS_DIR / project_id / PROJECT_YAML_FILENAME
+    lock = _get_project_lock(project_id)
+    with lock, open_utf(path, "w") as f:
+        yaml.dump(proj, f, allow_unicode=True, default_flow_style=False)
+    logger.info("[close] 已重新打开工作区 {}", project_id)
+    return proj
+
+
+def list_closed_projects() -> list[dict]:
+    """已关闭 / 已归档的工作区，供「已关闭」面板恢复。"""
+    return [
+        p for p in list_projects()
+        if p.get("status") in (PROJECT_STATUS_CLOSED, PROJECT_STATUS_ARCHIVED)
+    ]
+
+
 def get_project_workspace(project_id: str) -> str:
     """Alias for get_project_dir — workspace IS the iteration directory."""
     return get_project_dir(project_id)
@@ -863,6 +914,7 @@ def list_projects() -> list[dict]:
             PA_CURRENT_OWNER: latest_owner,
             "created_at": doc.get("created_at", ""),
             "completed_at": doc.get("archived_at"),
+            "closed_at": doc.get("closed_at"),
             "participant_count": 0,
             "action_count": 0,
             "file_count": _safe_file_count(d.name),

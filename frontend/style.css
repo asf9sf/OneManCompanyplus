@@ -1926,6 +1926,30 @@ h3.pixel-title { font-size: var(--text-label); }
   margin-top: 3px;
 }
 
+/* 项目墙底部的「已关闭」抽屉 */
+.project-closed-drawer {
+  margin-top: 10px;
+  border-top: 1px dashed #333;
+  padding-top: 6px;
+}
+.project-closed-head {
+  color: #8a8f98;
+  font-size: var(--text-micro);
+  padding: 4px 2px;
+  cursor: pointer;
+}
+.project-closed-head:hover { color: #ccc; }
+.project-closed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  color: #9aa6b2;
+  font-size: var(--text-micro);
+}
+.project-closed-row:hover { background: rgba(255, 255, 255, 0.04); }
+
 .project-detail {
   flex: 1;
   overflow-y: auto;
@@ -5736,6 +5760,16 @@ h3.pixel-title { font-size: var(--text-label); }
 .ceo-proj-item.has-pending {
   font-weight: bold;
   color: #ddd;
+}
+
+/* 已关闭的工作区：灰色、可恢复；只是收起，不是删除 */
+.ceo-proj-closed {
+  color: #6b7280;
+  opacity: 0.85;
+}
+.ceo-proj-closed:hover {
+  color: #bbb;
+  background: #1a1a1a;
 }
 
 .ceo-proj-separator {

@@ -667,6 +667,45 @@ class ConversationService:
         self._auto_reply_tasks.clear()
         logger.debug("[conversation] cancelled all auto-reply timers")
 
+    def reopen_by_project(self, project_id: str) -> int:
+        """把某个项目下所有已关闭的会话恢复成 active（关闭工作区 → 重新打开）。
+
+        ``close()`` 会把会话从内存索引里摘掉，所以这里不能走 ``get()``，
+        得直接从磁盘扫会话目录把 meta 读回来再挂回索引。项目会话按
+        ``employee_id`` 落在员工目录下（见 ``resolve_conv_dir``），并不在项目
+        目录里，所以三个根都要扫。会话消息从头到尾没被动过，恢复后接着聊
+        就是原来的历史。
+        """
+        base_pid = project_id.split("/")[0]
+        roots = (PROJECTS_DIR, EMPLOYEES_DIR, PRODUCTS_DIR)
+        restored = 0
+        for root in roots:
+            if not root.exists():
+                continue
+            for parent in root.iterdir():
+                conv_base = parent / CONVERSATIONS_DIR_NAME
+                if not conv_base.is_dir():
+                    continue
+                for conv_dir in conv_base.iterdir():
+                    meta_path = conv_dir / CONVERSATION_META_FILENAME
+                    if not conv_dir.is_dir() or not meta_path.exists():
+                        continue
+                    try:
+                        conv = load_conversation_meta(conv_dir.name, conv_dir)
+                    except Exception as exc:  # pragma: no cover - 坏 meta 跳过
+                        logger.debug("[conversation] 跳过损坏会话 {}: {}", conv_dir.name, exc)
+                        continue
+                    if (conv.project_id or "").split("/")[0] != base_pid:
+                        continue
+                    conv.phase = ConversationPhase.ACTIVE.value
+                    conv.closed_at = None
+                    save_conversation_meta(conv)
+                    self._index[conv.id] = conv_dir
+                    restored += 1
+        if restored:
+            logger.info("[conversation] 已恢复项目 {} 的 {} 个会话", base_pid, restored)
+        return restored
+
     def remove_by_project(self, project_id: str) -> int:
         """Remove all conversations for a project from the in-memory index.
 

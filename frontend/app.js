@@ -2468,6 +2468,15 @@ class AppController {
       if (arrow) arrow.textContent = items.classList.contains('collapsed') ? '\u25B6' : '\u25BC';
     });
 
+    // 「已关闭」工作区：默认收起，点开才显示；点条目重新打开
+    document.getElementById('ceo-closed-toggle')?.addEventListener('click', () => {
+      const items = document.getElementById('ceo-closed-items');
+      const arrow = document.querySelector('#ceo-closed-toggle .ceo-section-arrow');
+      if (!items) return;
+      const shown = items.classList.toggle('hidden');
+      if (arrow) arrow.textContent = shown ? '\u25B8' : '\u25BE';
+    });
+
     // Wire HTML input
     const input = document.getElementById('ceo-conv-input');
     this._inputHistory = JSON.parse(localStorage.getItem('ceo-input-history') || '[]');
@@ -3227,10 +3236,45 @@ class AppController {
     }
     // Re-render badges after rebuilding the project list
     this._renderUnreadBadges();
+    this._refreshClosedProjects();
 
     // Render actions pinned at bottom
     // Also refresh 1-on-1 list
     this._refreshOneononeList();
+  }
+
+  /** 左侧「已关闭」区：关闭的工作区只是收起来，这里给一个恢复入口。 */
+  async _refreshClosedProjects() {
+    const section = document.getElementById('ceo-closed-section');
+    const itemsEl = document.getElementById('ceo-closed-items');
+    const countEl = document.getElementById('ceo-closed-count');
+    if (!section || !itemsEl) return;
+
+    let projects = [];
+    try {
+      const resp = await fetch('/api/projects/closed');
+      projects = (await resp.json()).projects || [];
+    } catch (e) { /* 拉不到就当作没有 */ }
+
+    if (!projects.length) {
+      section.classList.add('hidden');
+      itemsEl.innerHTML = '';
+      return;
+    }
+    section.classList.remove('hidden');
+    if (countEl) countEl.textContent = `(${projects.length})`;
+    itemsEl.innerHTML = '';
+    for (const p of projects) {
+      const name = p.name || p.project_id || '';
+      const display = name.length > 14 ? name.substring(0, 14) + '\u2026' : name;
+      const item = document.createElement('div');
+      item.className = 'ceo-proj-item ceo-proj-closed';
+      item.dataset.closedProjectId = p.project_id;
+      item.innerHTML = '\uD83D\uDD12 ' + this._escHtml(display);
+      item.title = `已关闭：${name}\n代码和记录都还在磁盘上，点一下重新打开`;
+      item.addEventListener('click', () => this._reopenWorkspace(p.project_id, name));
+      itemsEl.appendChild(item);
+    }
   }
 
   async _refreshOneononeList() {
@@ -5327,12 +5371,18 @@ class AppController {
     fetch('/api/projects/named')
       .then(r => r.json())
       .then(data => {
-        const projects = this._sortProjectsNewestFirst(data.projects || []);
-        if (projects.length === 0) {
+        const all = this._sortProjectsNewestFirst(data.projects || []);
+        // 已关闭工作区不在主列表里出现，收在底部的「已关闭」抽屉里
+        const projects = all.filter(p => p.status !== 'closed');
+        const closedProjects = all.filter(p => p.status === 'closed');
+        if (all.length === 0) {
           listEl.innerHTML = '<div style="color:var(--text-dim);font-size:7px;">暂无项目记录</div>';
           return;
         }
         listEl.innerHTML = '';
+        if (projects.length === 0) {
+          listEl.innerHTML = '<div style="color:var(--text-dim);font-size:7px;">暂无打开中的项目（都收在下面的「已关闭」里）</div>';
+        }
         projects.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
         for (const p of projects) {
           const card = document.createElement('div');
@@ -5357,10 +5407,47 @@ class AppController {
           });
           listEl.appendChild(card);
         }
+        if (closedProjects.length) this._renderClosedWall(closedProjects, listEl);
       })
       .catch(err => {
         listEl.innerHTML = `<div style="color:var(--pixel-red);font-size:7px;">加载失败：${this._escHtml(err.message)}</div>`;
       });
+  }
+
+  /** 项目墙底部的「已关闭」抽屉：默认收起，展开后可逐个重新打开。 */
+  _renderClosedWall(closedProjects, listEl) {
+    const drawer = document.createElement('div');
+    drawer.className = 'project-closed-drawer';
+    drawer.innerHTML = `<div class="project-closed-head">&#128274; 已关闭 ${closedProjects.length} 个（代码保留，点开可恢复）</div>`;
+    const body = document.createElement('div');
+    body.className = 'project-closed-body hidden';
+
+    closedProjects.sort((a, b) => (b.closed_at || b.created_at || '').localeCompare(a.closed_at || a.created_at || ''));
+    for (const p of closedProjects) {
+      const name = p.name || p.task || p.project_id;
+      const row = document.createElement('div');
+      row.className = 'project-closed-row';
+      const label = document.createElement('span');
+      label.textContent = `\uD83D\uDD12 ${name.substring(0, 40)}${name.length > 40 ? '...' : ''}`;
+      label.title = `项目 ID：${p.project_id}\n关闭时间：${p.closed_at || p.completed_at || '未知'}`;
+      const btn = document.createElement('button');
+      btn.className = 'pixel-btn secondary';
+      btn.style.cssText = 'font-size:6px;padding:2px 6px;';
+      btn.textContent = '重新打开';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._reopenWorkspace(p.project_id, name);
+      });
+      row.appendChild(label);
+      row.appendChild(btn);
+      body.appendChild(row);
+    }
+
+    const head = drawer.querySelector('.project-closed-head');
+    head.style.cursor = 'pointer';
+    head.addEventListener('click', () => body.classList.toggle('hidden'));
+    drawer.appendChild(body);
+    listEl.appendChild(drawer);
   }
 
   _showProjectInModal(projectId) {
@@ -10650,6 +10737,7 @@ class AppController {
       <span style="color:var(--text-dim);font-size:6px;">${proj.status}</span>
       ${totalCost > 0 ? `<span style="color:var(--pixel-yellow);font-size:6px;">$${totalCost.toFixed(4)}</span>` : ''}
       <button onclick="app.openTraceViewer('${this._escHtml(projectId)}','${this._escHtml(proj.name || projectId)}')" class="proj-ghost-btn" style="margin-left:auto" title="查看任务执行轨迹">TRACE</button>
+      <button class="proj-ghost-btn proj-close-btn" data-project-id="${this._escHtml(projectId)}" data-project-name="${this._escHtml(proj.name || projectId)}" title="关闭工作区：代码和记录都保留，只把对话和项目入口收起来，可随时恢复">&#128274; 关闭工作区</button>
       <button class="proj-danger-btn proj-delete-btn" data-project-id="${this._escHtml(projectId)}" data-project-name="${this._escHtml(proj.name || projectId)}" title="删除项目及其全部数据（不动磁盘上的原始代码目录）">&#128465; 删除项目</button>
     </div>`;
 
@@ -10670,7 +10758,7 @@ class AppController {
       </div>`;
     }
     if (proj.status === 'active') {
-      iterListHtml += `<div style="margin-top:8px;"><button class="pixel-btn secondary archive-project-btn" style="font-size:6px;padding:4px 8px;">Archive</button></div>`;
+      iterListHtml += `<div style="margin-top:8px;"><button class="pixel-btn secondary close-project-btn" style="font-size:6px;padding:4px 8px;">关闭工作区</button></div>`;
     }
 
     contentEl.innerHTML = `${headerHtml}
@@ -10681,10 +10769,16 @@ class AppController {
         </div>
       </div>`;
 
-    // Bind archive button
-    const archiveBtn = contentEl.querySelector('.archive-project-btn');
-    if (archiveBtn) {
-      archiveBtn.addEventListener('click', () => this._archiveProject(projectId));
+    // Bind 关闭工作区（迭代列表底部 + 顶部按钮）
+    const closeBtn = contentEl.querySelector('.close-project-btn');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => this._closeWorkspace(projectId, proj.name || projectId));
+    }
+    const closeHeaderBtn = contentEl.querySelector('.proj-close-btn');
+    if (closeHeaderBtn) {
+      closeHeaderBtn.addEventListener('click', () => {
+        this._closeWorkspace(closeHeaderBtn.dataset.projectId || projectId, closeHeaderBtn.dataset.projectName || '');
+      });
     }
 
     // Bind delete button（走 data 属性，避免名字里有引号时 inline onclick 炸掉）
@@ -12960,6 +13054,59 @@ class AppController {
   }
 
 
+  /** 关闭工作区：代码/记录全保留，只把对话和项目入口收起来，可随时恢复。 */
+  _closeWorkspace(projectId, displayName = '') {
+    const label = displayName || projectId;
+    const msg = `关闭工作区「${label}」？\n\n`
+      + `· 代码、产物、任务记录、对话历史全部保留在磁盘上，不删任何文件\n`
+      + `· 这个工作区的对话会暂时从这里隐藏\n`
+      + `· 左上角项目区 / 项目墙里不再显示它\n\n`
+      + `之后随时可以在左侧「已关闭」里重新打开，聊天记录接着用。\n`
+      + `（要彻底删掉记录才用「删除项目」。）`;
+    if (!confirm(msg)) return;
+    fetch(`/api/projects/${encodeURIComponent(projectId)}/close`, { method: 'POST' })
+      .then(r => r.json().then(d => ({ ok: r.ok, d })))
+      .then(({ ok, d }) => {
+        if (!ok || d.status !== 'closed') throw new Error(d.detail || d.error || '关闭失败');
+        this.logEntry('CEO', `Workspace "${label}" closed (code kept)`, 'ceo');
+        this._showToast(`已关闭工作区「${label}」——代码保留，可从「已关闭」恢复`, 'success', 5000);
+        // 关闭的正好是当前打开的项目：清掉选中态，回到 EA 对话
+        if ((this._currentCeoProject || '').split('/')[0] === projectId) {
+          this._currentCeoProject = null;
+          this._currentConvId = null;
+          this._ceoTerm?.showChat?.(null, []);
+          this._openEaChat?.();
+        }
+        if ((this._wsProjectId || '').split('/')[0] === projectId) {
+          this._wsProjectId = null;
+          this._wsProjectDir = '';
+          this._wsFiles = [];
+          this._wsCurrentFile = '';
+        }
+        document.getElementById('project-modal')?.classList.add('hidden');
+        this.updateProjectsPanel();
+        this._refreshCeoProjectList();
+        this.loadActiveProjects();
+      })
+      .catch(err => this._showToast(`关闭失败：${err.message}`, 'error', 6000));
+  }
+
+  /** 重新打开一个已关闭（或历史归档）的工作区。 */
+  _reopenWorkspace(projectId, displayName = '') {
+    const label = displayName || projectId;
+    if (!confirm(`重新打开工作区「${label}」？\n\n代码和聊天记录都在，打开后会回到左上角项目区。`)) return;
+    fetch(`/api/projects/${encodeURIComponent(projectId)}/reopen`, { method: 'POST' })
+      .then(r => r.json().then(d => ({ ok: r.ok, d })))
+      .then(({ ok, d }) => {
+        if (!ok || !d.reopened) throw new Error(d.detail || d.error || '打开失败');
+        this._showToast(`已重新打开「${label}」`, 'success', 4000);
+        this.updateProjectsPanel();
+        this._refreshCeoProjectList();
+        this.loadActiveProjects();
+      })
+      .catch(err => this._showToast(`打开失败：${err.message}`, 'error', 6000));
+  }
+
   _archiveProject(projectId) {
     fetch(`/api/projects/${encodeURIComponent(projectId)}/archive`, { method: 'POST' })
       .then(r => r.json())
@@ -12980,7 +13127,8 @@ class AppController {
     const msg = `⚠ 删除项目「${label}」？\n\n`
       + `会删除一人公司里这个项目的全部记录、迭代、任务与产物（不可恢复）；\n`
       + `如果是「导入工作空间」来的项目，只删除公司里的项目记录，你磁盘上的原始代码目录不会被改动。\n\n`
-      + `只想让它停下来请用「停止」，不要删除。`;
+      + `只是想先收起这个工作区（代码和对话都保留）→ 点「关闭工作区」，不要删除。\n`
+      + `只想让它停下来请用「停止」。`;
     if (!confirm(msg)) return;
     fetch(`/api/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' })
       .then(r => {

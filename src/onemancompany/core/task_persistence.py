@@ -16,7 +16,7 @@ import yaml
 from onemancompany.core.config import EMPLOYEES_DIR, PROJECT_YAML_FILENAME, TASK_TREE_FILENAME, read_text_utf
 from onemancompany.core.task_lifecycle import RESOLVED, TaskPhase, NodeType
 
-_CLOSED_PROJECT_STATUSES = {"archived", "completed", "failed", "cancelled"}
+_CLOSED_PROJECT_STATUSES = {"archived", "closed", "completed", "failed", "cancelled"}
 
 
 def _project_metadata_paths(tree_path: Path) -> list[Path]:
