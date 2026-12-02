@@ -547,10 +547,17 @@ def _kill_process_tree(pid: int) -> None:
             pass
 
 
-def _run_shell_sync(command: str, cwd: str, timeout_seconds: int) -> tuple[int, bytes, bytes]:
-    """跑一条 shell 命令，超时把整棵进程树干掉（在 executor 线程里跑）。"""
+def _run_shell_sync(command, cwd: str, timeout_seconds: int) -> tuple[int, bytes, bytes]:
+    """跑一条命令，超时把整棵进程树干掉（在 executor 线程里跑）。
+
+    ``command`` 可以是字符串（走 shell 解释），也可以是 argv 列表
+    （沙盒 runner 包装后的形态，必须原样 spawn，绝不能再套一层 shell——
+    否则约束的是外层 shell，真正干活的子进程反而自由）。
+    """
     import os
     import subprocess
+
+    is_argv = isinstance(command, (list, tuple))
 
     kwargs: dict = {}
     if os.name == "nt":
@@ -560,7 +567,7 @@ def _run_shell_sync(command: str, cwd: str, timeout_seconds: int) -> tuple[int, 
 
     proc = subprocess.Popen(
         command,
-        shell=True,
+        shell=not is_argv,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         cwd=cwd,
@@ -578,6 +585,19 @@ def _run_shell_sync(command: str, cwd: str, timeout_seconds: int) -> tuple[int, 
         raise subprocess.TimeoutExpired(command, timeout_seconds, output=out, stderr=err)
 
 
+#: 沙盒模式的宽窄序。升级只允许往右走。
+_SANDBOX_MODE_RANK = {"read-only": 0, "workspace-write": 1, "danger-full-access": 2}
+
+
+def _is_strictly_wider(target: str, current: str) -> bool:
+    """``target`` 是否严格宽于 ``current``。
+
+    升级机制只允许「更宽」，不允许平移或收紧——收紧没有意义（那本来就是
+    默认值），而且会让「批准一次」变成可以随意改写会话策略的后门。
+    """
+    return _SANDBOX_MODE_RANK.get(target, -1) > _SANDBOX_MODE_RANK.get(current, -1)
+
+
 @tool
 async def bash(
     command: str,
@@ -585,6 +605,8 @@ async def bash(
     timeout_seconds: int = 120,
     description: str = "",
     cwd: str = "",
+    sandbox_permissions: str = "",
+    justification: str = "",
 ) -> dict:
     """Execute a shell command and return stdout/stderr.
 
@@ -594,13 +616,23 @@ async def bash(
     Prefer dedicated tools (read, ls, edit, grep, glob) over shell equivalents
     (cat, find, sed, awk) when possible.
 
+    Commands run inside a file-system sandbox: writes are confined to the project
+    workspace (and a private temp dir). Network is NOT restricted. If a command is
+    denied because it tried to write outside the workspace, you get
+    ``sandbox.denied = true`` — retry ONCE with a wider ``sandbox_permissions``
+    plus a ``justification`` explaining why the wider scope is needed.
+
     Args:
         command: The shell command to execute.
         employee_id: Your employee ID.
         timeout_seconds: Max execution time in seconds (default 120, max 600).
         description: Brief human-readable description of what the command does.
         cwd: Override working directory. Defaults to the current project workspace.
+        sandbox_permissions: Escalate just this call: "workspace-write" or
+            "danger-full-access". Must be strictly wider than the current mode.
+        justification: Why the wider scope is needed. Required when escalating.
     """
+    import os
     import subprocess
 
     timeout_seconds = min(timeout_seconds, 600)
@@ -639,21 +671,133 @@ async def bash(
                 continue
         return raw.decode("utf-8", errors="replace")
 
+    # ------------------------------------------------------------------
+    # 沙盒：每次调用解析一次策略，绝不把模式固定在 provider 上。
+    # 这样两个并发调用可以一个只读、一个可写，互不干扰。
+    # ------------------------------------------------------------------
+    from onemancompany.core.sandbox import SandboxMode, SandboxPolicy, SandboxUnavailableError
+    from onemancompany.core.sandbox.diagnostics import (
+        classify_runner_failure,
+        matches_signature,
+    )
+    from onemancompany.core.sandbox.local import get_provider
+    from onemancompany.core.sandbox.policy import resolve_policy
+
+    _project_dir = _current_project_dir()
+
+    # 沙盒授权是**常驻**的：会给目录打 ACL + Low 完整性标签，而且标签会被
+    # 整棵子树继承。绝不能让它落到 OMC 自己的源码树上——那等于把整个安装
+    # 目录长期降级成 Low。没有项目上下文时改用数据目录下的独立工作区。
+    try:
+        from onemancompany.core.config import DATA_ROOT, SOURCE_ROOT
+
+        if os.path.normcase(os.path.realpath(_workdir)) == os.path.normcase(
+            os.path.realpath(str(SOURCE_ROOT))
+        ):
+            fallback = os.path.join(str(DATA_ROOT), "runtime", "workspace")
+            os.makedirs(fallback, exist_ok=True)
+            _workdir = fallback
+    except Exception:
+        pass
+
+    policy = resolve_policy(
+        _workdir,
+        project_dir=_project_dir or None,
+        employee_id=employee_id,
+    )
+
+    effective_mode = policy.mode
+    if sandbox_permissions:
+        # 拒绝后一次经批准的更宽重试。要求：严格更宽 + 必须给理由。
+        # 不允许静默接受，否则「升级」就成了绕过沙盒的常规通道。
+        try:
+            target_mode = SandboxMode(str(sandbox_permissions).strip().lower())
+        except ValueError:
+            return _tool_error(
+                f"未知的 sandbox_permissions：{sandbox_permissions!r}",
+                hint="合法取值：workspace-write / danger-full-access。",
+            )
+        if not _is_strictly_wider(target_mode.value, effective_mode.value):
+            return _tool_error(
+                f"sandbox_permissions={target_mode.value} 并不比当前模式 "
+                f"{effective_mode.value} 更宽",
+                hint="升级只允许严格更宽；当前模式由会话策略决定。",
+            )
+        if not str(justification or "").strip():
+            return _tool_error(
+                "升级沙盒权限必须提供 justification",
+                hint="说明为什么该操作需要写到工作区之外。",
+            )
+        effective_mode = target_mode
+
+    confined = None
+    if effective_mode is SandboxMode.DANGER_FULL_ACCESS:
+        run_target = command
+    else:
+        shell_argv = (
+            ["cmd", "/c", command] if os.name == "nt" else ["bash", "-c", command]
+        )
+        try:
+            confined = get_provider().confine(
+                shell_argv,
+                SandboxPolicy(
+                    mode=effective_mode,
+                    workspace_root=_workdir,
+                    session_id=policy.session_id,
+                ),
+            )
+        except SandboxUnavailableError as exc:
+            # 失败关闭：宁可跑不了，也不裸跑
+            return _tool_error(
+                f"沙盒不可用：{exc}",
+                hint="本机没有可用的沙盒后端；请修复后端或显式使用 danger-full-access 升级。",
+            )
+        run_target = list(confined.argv)
+
     try:
         returncode, stdout_raw, stderr_raw = await asyncio.get_event_loop().run_in_executor(
             None,
             _run_shell_sync,
-            command,
+            run_target,
             _workdir,
             timeout_seconds,
         )
-        return _limit_result({
+        stderr_text = _decode(stderr_raw)
+
+        if confined is not None:
+            # 顺序不能反：runner 挂了意味着命令根本没跑，
+            # 此时 stderr 里再多「拒绝访问」也不能当拦截。
+            runner_fail = classify_runner_failure(
+                returncode, stderr_text, confined.runner_failure_rules
+            )
+            if runner_fail is not None:
+                return _tool_error(
+                    f"沙盒 runner 失败，命令未执行：{runner_fail.detail}",
+                    hint="这是基础设施故障，不是命令本身的问题。",
+                )
+            denied = matches_signature(returncode, stderr_text, confined.denial_signatures)
+        else:
+            denied = False
+
+        result = {
             "status": "ok",
             "returncode": returncode,
             "cwd": _workdir,
             "stdout": _decode(stdout_raw),
-            "stderr": _decode(stderr_raw),
-        }, "bash")
+            "stderr": stderr_text,
+            "sandbox": {
+                "mode": effective_mode.value,
+                "denied": denied,
+                "enforcement": confined.enforcement.value if confined else "none",
+            },
+        }
+        if denied:
+            result["hint"] = (
+                "写入被沙盒拦下（文件系统边界，网络不受限）。"
+                "若确有必要写到工作区之外，用 sandbox_permissions 申请一次更宽的重试，"
+                "并给出 justification。"
+            )
+        return _limit_result(result, "bash")
     except subprocess.TimeoutExpired:
         return _tool_error(f"Command timed out after {timeout_seconds}s", hint="Increase timeout_seconds or simplify the command.")
     except Exception as e:
