@@ -22,9 +22,11 @@ from onemancompany.core.compaction.boundary import find_balanced_cut, split_for_
 from onemancompany.core.compaction.contract import (
     CompactionConfig,
     CompactionResult,
+    content_text,
     estimate_messages_tokens,
     message_tokens,
 )
+from onemancompany.core.compaction.prune import prune_tool_results
 from onemancompany.core.compaction.summarize import (
     frame_summary,
     looks_like_checkpoint,
@@ -93,68 +95,157 @@ async def compact_if_needed(
 ) -> tuple[list, CompactionResult | None]:
     """按需压缩。返回 (投影后的消息, 结果或 None)。
 
+    分三步，和 DSH 的压缩管线一一对应：
+
+    1. **先剪枝**（不调模型）：超大工具结果只留首尾。剪完就低于阈值的话，
+       一条消息都不丢，也完全不发摘要请求——这是最省钱的一档。
+    2. **再摘要**：从尾部往前留够 ``retain_budget``，前面整段压成检查点。
+    3. **压不到阈值以下就再来一轮**（最多 ``max_passes`` 轮，预算减半）：
+       DSH 的 ``compactionRetries``；兜住"单条消息特别大"这类一轮压不动的情况。
+
     没有压缩时原样返回 ``messages``，调用方可以据此判断"这一轮什么都没动"。
     """
     if not config.enabled or len(messages) < 4:
         return messages, None
 
-    used = estimate_messages_tokens(messages)
-    if used <= config.threshold:
+    before = estimate_messages_tokens(messages)
+    if before <= config.threshold:
         return messages, None
 
-    cut = find_balanced_cut(messages, config.retain_budget, message_tokens)
-    if cut <= 0:
-        # 没有安全切点：整段对话是一个不可分割的单元（比如全在同一个
-        # tool 往返里）。宁可不压，也不要发一个会被 400 拒掉的请求。
-        logger.debug("[compaction] 无安全切点，跳过这一轮（{} tokens）", used)
-        return messages, None
-
-    key = _cache_key(project_dir, node_id)
-    cached = _SUMMARY_CACHE.get(key)
-
-    summary: str | None = None
-    from_cache = False
-
-    # 缓存命中条件：覆盖范围不比这次需要的更靠后（不会丢掉本该保留的内容），
-    # 且指纹仍然匹配（中间那段没被改写）。
-    if cached:
-        cached_upto, cached_summary = cached
-        if cached_upto <= cut and cached_summary:
-            summary = cached_summary
-            cut = cached_upto
-            from_cache = True
-
-    if summary is None:
-        compacted, _ = split_for_projection(messages, cut)
-        # 已经压过的区域就别再喂给摘要模型一次——它本身就是一份检查点，
-        # 模板里已经交代了「保留仍为真的事实、合并成单一摘要」。
-        summary = await summarize_messages(
-            model, compacted, max_chars=config.max_summary_chars
+    # ── 1. 确定性剪枝 ────────────────────────────────────────────
+    working = messages
+    pruned = 0
+    if config.prune_enabled:
+        working, pruned = prune_tool_results(
+            messages,
+            threshold_chars=config.prune_threshold_chars,
+            head_chars=config.prune_head_chars,
+            tail_chars=config.prune_tail_chars,
         )
-        if not summary:
-            logger.warning("[compaction] 摘要为空，保留原始历史（{} tokens）", used)
-            return messages, None
-        if len(_SUMMARY_CACHE) >= _MAX_CACHE_ENTRIES:
-            _SUMMARY_CACHE.clear()
-        _SUMMARY_CACHE[key] = (cut, summary)
 
-    projected = _project(messages, cut, summary)
+    used = estimate_messages_tokens(working)
+    if used <= config.threshold:
+        result = CompactionResult(
+            compacted_messages=0,
+            retained_messages=len(working),
+            released_tokens=max(before - used, 0),
+            summary_chars=0,
+            covered_upto=0,
+            extra={
+                "before_tokens": before,
+                "passes": 0,
+                "pruned": pruned,
+                "mode": "prune_only",
+            },
+        )
+        logger.info(
+            "[compaction] {} 只剪枝不摘要：{} 条工具结果，释放约 {} tokens",
+            node_id or employee_id or "agent", pruned, result.released_tokens,
+        )
+        return working, result
+
+    # ── 2/3. 摘要 + 多轮收敛 ────────────────────────────────────
+    key = _cache_key(project_dir, node_id)
+    budget = config.retain_budget
+    passes = 0
+    first_cut = 0
+    from_cache = False
+    max_passes = max(1, config.max_passes)
+
+    while passes < max_passes:
+        cut = find_balanced_cut(working, budget, message_tokens)
+        if cut <= 0:
+            if passes == 0:
+                # 没有安全切点：整段对话是一个不可分割的单元（比如全在同一个
+                # tool 往返里）。宁可不压，也不要发一个会被 400 拒掉的请求。
+                logger.debug("[compaction] 无安全切点，跳过这一轮（{} tokens）", used)
+            break
+
+        fingerprint = _history_fingerprint(working[:cut])
+        summary: str | None = None
+
+        cached = _SUMMARY_CACHE.get(key)
+        if cached:
+            cached_cut, cached_fp, cached_summary = cached
+            # 命中条件：缓存覆盖的段没变（指纹一致），且不比这次需要的更靠后。
+            # 只比 cut 大小、不比指纹是错的——不同 thread 共用同一个
+            # (project_dir, node_id) 时会把别的会话的摘要塞进来。
+            if (
+                cached_summary
+                and cached_cut <= cut
+                and _history_fingerprint(working[:cached_cut]) == cached_fp
+            ):
+                summary = cached_summary
+                cut = cached_cut
+                fingerprint = cached_fp
+                from_cache = True
+
+        if summary is None:
+            compacted, _ = split_for_projection(working, cut)
+            region_chars = sum(
+                len(content_text(getattr(m, "content", ""))) for m in compacted
+            )
+            # 已经压过的区域别再喂给摘要模型一次——它本身就是一份检查点，
+            # 模板里已经交代了「保留仍为真的事实、合并成单一摘要」。
+            summary = await summarize_messages(
+                model, compacted, max_chars=config.max_summary_chars
+            )
+            if not summary:
+                logger.warning("[compaction] 摘要为空，保留原始历史（{} tokens）", used)
+                break
+            if region_chars > 0 and len(summary) >= region_chars:
+                # 摘要没比被压掉的原文短 → 压了反而更大，放弃这一轮
+                logger.warning(
+                    "[compaction] 摘要 {} 字符 >= 被压区域 {} 字符，放弃压缩",
+                    len(summary), region_chars,
+                )
+                break
+            if len(_SUMMARY_CACHE) >= _MAX_CACHE_ENTRIES:
+                _SUMMARY_CACHE.clear()
+            _SUMMARY_CACHE[key] = (cut, fingerprint, summary)
+
+        working = _project(working, cut, summary)
+        passes += 1
+        if passes == 1:
+            first_cut = cut
+
+        if estimate_messages_tokens(working) <= config.threshold:
+            break
+        # 还超阈值：收紧保留预算再压一轮（DSH 的额外一次尝试）
+        budget = max(budget // 2, 1_000)
+        logger.info(
+            "[compaction] 第 {} 轮后仍超阈值，收紧保留预算到 {} 再压一轮",
+            passes, budget,
+        )
+
+    if passes == 0:
+        return messages, None
+
+    projected = working
     result = CompactionResult(
-        compacted_messages=cut,
+        compacted_messages=first_cut,
         retained_messages=len(projected),
-        released_tokens=max(used - estimate_messages_tokens(projected), 0),
-        summary_chars=len(summary),
-        covered_upto=cut,
+        released_tokens=max(before - estimate_messages_tokens(projected), 0),
+        summary_chars=len(summary or ""),
+        covered_upto=first_cut,
         from_cache=from_cache,
-        extra={"before_tokens": used, "fingerprint": _history_fingerprint(messages[:cut])},
+        extra={
+            "before_tokens": before,
+            "passes": passes,
+            "pruned": pruned,
+            "mode": "summarized",
+            "fingerprint": fingerprint if passes else "",
+        },
     )
 
     logger.info(
-        "[compaction] {} 压掉 {} 条，释放约 {} tokens（剩 {} 条）",
+        "[compaction] {} 压 {} 轮，首轮切点 {}，释放约 {} tokens（剩 {} 条，剪枝 {} 条）",
         node_id or employee_id or "agent",
-        cut,
+        passes,
+        first_cut,
         result.released_tokens,
         len(projected),
+        pruned,
     )
     return projected, result
 

@@ -108,6 +108,12 @@ compaction:
   headroom_tokens: 16384
   retain_tokens: 20000
   max_summary_chars: 8000
+  max_passes: 2          # 一轮压不到阈值以下就再压一轮（DSH compactionRetries）
+  prune:                 # 压缩前先做确定性剪枝，剪够就完全不发摘要请求
+    enabled: true
+    threshold_chars: 8192
+    head_chars: 4096
+    tail_chars: 1024
 ```
 
 `threshold = min(window × ratio, window − headroom)`，取更保守的那个。窗口比 headroom
@@ -285,7 +291,70 @@ holding 裂变的另一半原因。
 
 ---
 
-## 明确不复用
+## 2026-12-02 追加：压缩补齐到 DSH 的完整管线
+
+上次只做了「投影 + 摘要」，对照 `compaction-basic` 还差三样，这次补上：
+
+| DSH 机制 | 我们的实现 | 效果 |
+|---|---|---|
+| `compaction-tool-result-pruner` | `compaction/prune.py` | 超过 8192 字符的工具结果只留头 4096 + 尾 1024；**不调模型** |
+| 修剪后重新计量，够了就跳过摘要 | `mode="prune_only"` 分支 | 省掉一次最贵的调用；消息一条不丢 |
+| `compactionRetries: 1` | `max_passes: 2`，保留预算每轮减半 | 留区里有压不掉的巨大消息时，再来一轮 |
+| 缓存摘要必须对应同一段历史 | 缓存改存 `(cut, fingerprint, summary)`，命中前重算指纹 | 修掉「同 node 不同 thread 串用摘要」的隐患 |
+
+还差一样没做：**溢出恢复**（provider 报 `CONTEXT_WINDOW_EXCEEDED` 后强制压缩并重试）。
+它需要挂在 LLM 调用层而不是 `pre_model_hook` 上，等有真实溢出样本再做。
+
+**多轮压缩的准确说法**：跨轮次一直会压（每次 LLM 调用前重新判定）；一次调用内最多
+压 2 轮。跨轮不会「摘要套摘要」——图状态没被改，每轮都是从原始历史重新投影，
+命中缓存时直接复用，没命中才重算。
+
+---
+
+## 插件市场里还有什么值得抄
+
+28 个包文档（`_dsh_src/pkg/`）里，比现有实现更好的东西按性价比排序：
+
+### 1. `agent-instructions`（最值得做）
+
+DSH 不让 agent「导入后猜项目是什么」，而是**加载工作区自己的指令链**：
+`$DSH_HOME/AGENTS.md` → 项目根到当前目录每一层的 `AGENTS.md` / `CLAUDE.md`，
+`.git` 标记项目根；同一目录里 `CLAUDE.md` 和 `AGENTS.md` 内容相同就只渲染一次。
+第一次请求注入一次基线，之后只有文件真的变了才补一条变更消息（按 SHA-1 去重）。
+
+对 OMC 的意义：比「导入时让 LLM 一次性读 50 个文件」更便宜、更持久、更准。
+导入分析是一次性的，模型读完就忘；AGENTS.md 是每次请求都在的常驻上下文。
+下一步应该做的是：**给项目加「生成 AGENTS.md」的动作**，而不是把一次性分析做大。
+
+### 2. `token-meter`（准度）
+
+DSH 每个决策都用同一套计量：压力、保留、选区、剪枝收益都由 meter 定价；
+我们目前是字符估算（CJK 1/字，其余 0.3）。不换 tiktoken 的前提下，可以照它的
+「按路由/模型分别配置窗口与输出预留」做 `modelPolicies`，现在只有一个全局窗口。
+
+### 3. `repeat-tool-reminder`（防原地打转）
+
+同一工具 + 同一参数连续 3/5/8 次就提醒一次；只建议不阻止；新的用户消息清零。
+我们的 `watchdog` 是**事后**看轨迹，这个是**当场**打断循环，互补。
+注意它的 `restartCountAfter`：`wait_agent` / `job_output` / 提问用户不算重复。
+
+### 4. `permission-presets`（把「沙盒 + 审批」捆成一个名字）
+
+现在 `sandbox.mode` 是一档、审批又是一套，用户要分别理解。DSH 的 preset 是
+「read-only / workspace-write / danger-full-access」一个词同时决定两边。
+
+### 5. `fs-observation-policy`（改之前必须读过）
+
+编辑一个从没读过的文件 → 拒绝。能挡掉「模型凭记忆改文件」这类最危险的幻觉。
+实现成本低（记录每个文件最近一次 read 的 digest）。
+
+### 6. `schedule`（重启只补最近一次错过的）
+
+OMC 的定时任务重启后会把错过的一串全补跑，容易雪崩。DSH 只补最近一次。
+
+---
+
+
 
 | 包 | 体量 | 原因 |
 |---|---|---|

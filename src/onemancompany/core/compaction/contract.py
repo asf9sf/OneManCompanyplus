@@ -28,6 +28,17 @@ DEFAULT_RETAIN_TOKENS = 20_000
 # 摘要本身的上限（字符）。压出来的摘要比原文还长就没有意义了。
 DEFAULT_MAX_SUMMARY_CHARS = 8_000
 
+# 一次调用里最多压几轮。DSH 的 ``compactionRetries`` 是「首次压完仍超阈值，
+# 再压一次」；压完一轮通常就够，留到 2 是为了兜住「单条消息特别大」这种
+# 一轮压不到阈值以下的情况。多压一轮 = 多一次摘要调用，所以不设更高。
+DEFAULT_MAX_PASSES = 2
+
+# 压缩前先剪掉超大工具结果的中段（不调模型）。DSH 默认 8192 / 4096 / 1024。
+DEFAULT_PRUNE_ENABLED = True
+DEFAULT_PRUNE_THRESHOLD_CHARS = 8_192
+DEFAULT_PRUNE_HEAD_CHARS = 4_096
+DEFAULT_PRUNE_TAIL_CHARS = 1_024
+
 # 阈值低于这个数就没有压缩的余地了，属于配置错误而不是运行时状况。
 _MIN_USEFUL_THRESHOLD = 1_000
 
@@ -51,6 +62,11 @@ class CompactionConfig:
     headroom_tokens: int = DEFAULT_HEADROOM_TOKENS
     retain_tokens: int = DEFAULT_RETAIN_TOKENS
     max_summary_chars: int = DEFAULT_MAX_SUMMARY_CHARS
+    max_passes: int = DEFAULT_MAX_PASSES
+    prune_enabled: bool = DEFAULT_PRUNE_ENABLED
+    prune_threshold_chars: int = DEFAULT_PRUNE_THRESHOLD_CHARS
+    prune_head_chars: int = DEFAULT_PRUNE_HEAD_CHARS
+    prune_tail_chars: int = DEFAULT_PRUNE_TAIL_CHARS
 
     @property
     def threshold(self) -> int:
@@ -92,6 +108,17 @@ class CompactionConfig:
         if self.retain_tokens >= self.threshold:
             raise ValueError(
                 f"retain_tokens({self.retain_tokens}) 必须小于阈值({self.threshold})"
+            )
+        if self.max_passes < 1:
+            raise ValueError("max_passes 至少为 1")
+        if self.prune_threshold_chars <= 0:
+            raise ValueError("prune_threshold_chars 必须为正")
+        if self.prune_head_chars < 0 or self.prune_tail_chars < 0:
+            raise ValueError("prune_head_chars / prune_tail_chars 不能为负")
+        if self.prune_head_chars + self.prune_tail_chars + 32 > self.prune_threshold_chars:
+            raise ValueError(
+                "prune_head_chars + prune_tail_chars 必须小于 prune_threshold_chars，"
+                "否则剪完反而更长"
             )
 
 
@@ -167,4 +194,6 @@ class CompactionResult:
             "summary_chars": self.summary_chars,
             "covered_upto": self.covered_upto,
             "from_cache": self.from_cache,
+            **({"passes": self.extra["passes"]} if "passes" in self.extra else {}),
+            **({"pruned": self.extra["pruned"]} if self.extra.get("pruned") else {}),
         }

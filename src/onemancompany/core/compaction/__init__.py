@@ -15,7 +15,12 @@ from loguru import logger
 from onemancompany.core.compaction.contract import (
     DEFAULT_CONTEXT_WINDOW,
     DEFAULT_HEADROOM_TOKENS,
+    DEFAULT_MAX_PASSES,
     DEFAULT_MAX_SUMMARY_CHARS,
+    DEFAULT_PRUNE_ENABLED,
+    DEFAULT_PRUNE_HEAD_CHARS,
+    DEFAULT_PRUNE_TAIL_CHARS,
+    DEFAULT_PRUNE_THRESHOLD_CHARS,
     DEFAULT_RETAIN_TOKENS,
     DEFAULT_THRESHOLD_RATIO,
     CompactionConfig,
@@ -84,6 +89,10 @@ def load_config() -> CompactionConfig:
         if not isinstance(section, dict):
             return defaults
 
+        prune = section.get("prune") or {}
+        if not isinstance(prune, dict):
+            prune = {}
+
         config = CompactionConfig(
             enabled=bool(section.get("enabled", defaults.enabled)),
             context_window=_as_int(
@@ -100,6 +109,19 @@ def load_config() -> CompactionConfig:
             retain_tokens=_as_int(section.get("retain_tokens"), DEFAULT_RETAIN_TOKENS),
             max_summary_chars=_as_int(
                 section.get("max_summary_chars"), DEFAULT_MAX_SUMMARY_CHARS
+            ),
+            max_passes=_as_int(
+                section.get("max_passes"), DEFAULT_MAX_PASSES, minimum=1
+            ),
+            prune_enabled=bool(prune.get("enabled", DEFAULT_PRUNE_ENABLED)),
+            prune_threshold_chars=_as_int(
+                prune.get("threshold_chars"), DEFAULT_PRUNE_THRESHOLD_CHARS
+            ),
+            prune_head_chars=_as_int(
+                prune.get("head_chars"), DEFAULT_PRUNE_HEAD_CHARS, minimum=0
+            ),
+            prune_tail_chars=_as_int(
+                prune.get("tail_chars"), DEFAULT_PRUNE_TAIL_CHARS, minimum=0
             ),
         )
         config.validate()
