@@ -661,11 +661,69 @@ class BaseAgentRunner:
         if self._agent_tools is None:
             return  # subclass didn't store tools — skip refresh
         kwargs = {"checkpointer": checkpointer} if checkpointer is not None else {}
+        model = make_llm(self.employee_id)
+
+        hook = self._build_compaction_hook(model)
+        if hook is not None:
+            kwargs["pre_model_hook"] = hook
+
         self._agent = create_react_agent(
-            model=make_llm(self.employee_id),
+            model=model,
             tools=self._agent_tools,
             **kwargs,
         )
+
+    def _build_compaction_hook(self, model):
+        """构造上下文压缩 hook。
+
+        同一个 thread 会被反复 run（每次都追加一对 System+Human），历史只增
+        不减，长跑节点迟早把窗口撑爆。这里挂一个 ``pre_model_hook``：每次 LLM
+        调用前估算压力，超阈值就把早期历史投影成摘要 + 近期原文。
+
+        关键是它**不改图状态**——checkpointer 里的历史始终完整，可回放；
+        压缩出问题也只是退化成用全量历史，不会让任务失败。
+        """
+        try:
+            from onemancompany.core import compaction
+
+            config = compaction.load_config()
+            if not config.enabled:
+                return None
+
+            from onemancompany.agents.common_tools import _current_project_dir
+
+            project_dir = _current_project_dir()
+            node_id = self._current_node_id()
+            employee_id = self.employee_id
+
+            def _record(result) -> None:
+                """把压缩写进事件流，便于事后审计「这轮为什么变短了」。"""
+                if not project_dir:
+                    return
+                try:
+                    from onemancompany.core import checkpoint
+
+                    checkpoint.record_event(
+                        project_dir,
+                        "compaction",
+                        node_id=node_id,
+                        employee_id=employee_id,
+                        content=result.as_event(),
+                    )
+                except Exception as exc:  # 记不上不算错
+                    logger.debug("[compaction] 事件写入失败: {}", exc)
+
+            return compaction.build_pre_model_hook(
+                model,
+                config,
+                project_dir=project_dir,
+                node_id=node_id,
+                employee_id=employee_id,
+                on_result=_record,
+            )
+        except Exception as exc:  # 压缩是优化，装配失败就别装
+            logger.debug("[compaction] 装配失败，本次不做压缩: {}", exc)
+            return None
 
     @staticmethod
     def _current_node_id() -> str:
