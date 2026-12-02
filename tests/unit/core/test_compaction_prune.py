@@ -195,3 +195,20 @@ class TestCacheFingerprint:
         assert first is not None and second is not None
         assert second.from_cache is True
         assert model.calls == 1
+
+    async def test_growing_history_merges_incrementally(self):
+        """对话变长、切点后移时，只摘要新增那段并并进旧检查点，不重读全史。"""
+        model = RecordingModel()
+        messages = _tool_history(size=7_000, rounds=25)
+        _, first = await compact_if_needed(messages, model, PRUNE_SMALL, node_id="n2")
+        assert first is not None
+
+        grown = list(messages) + [
+            HumanMessage("继续聊 " + "z" * 2_000),
+            AIMessage("收到 " + "y" * 2_000),
+        ]
+        _, second = await compact_if_needed(grown, model, PRUNE_SMALL, node_id="n2")
+
+        assert second is not None
+        assert second.extra.get("merged_from"), "切点后移时应走增量合并"
+        assert model.calls == 2, "只该为增量多花一次摘要调用"

@@ -163,6 +163,8 @@ async def compact_if_needed(
 
         fingerprint = _history_fingerprint(working[:cut])
         summary: str | None = None
+        merged_from = 0
+        region_chars = 0
 
         cached = _SUMMARY_CACHE.get(key)
         if cached:
@@ -175,10 +177,27 @@ async def compact_if_needed(
                 and cached_cut <= cut
                 and _history_fingerprint(working[:cached_cut]) == cached_fp
             ):
-                summary = cached_summary
-                cut = cached_cut
-                fingerprint = cached_fp
-                from_cache = True
+                if cached_cut == cut:
+                    # 切点没动：直接复用，一次模型调用都不花
+                    summary = cached_summary
+                    fingerprint = cached_fp
+                    from_cache = True
+                else:
+                    # 切点往后移了（对话又长了）：只摘要**新增的那一段**，
+                    # 让模型把它并进旧检查点。这样跨轮压缩的成本只和增量有关，
+                    # 不会每轮把整段历史重新读一遍（那就是 O(n²) 烧 token）。
+                    tail = working[cached_cut:cut]
+                    region_chars = sum(
+                        len(content_text(getattr(m, "content", ""))) for m in tail
+                    )
+                    from langchain_core.messages import HumanMessage
+
+                    summary = await summarize_messages(
+                        model,
+                        [HumanMessage(content=frame_summary(cached_summary)), *tail],
+                        max_chars=config.max_summary_chars,
+                    )
+                    merged_from = cached_cut
 
         if summary is None:
             compacted, _ = split_for_projection(working, cut)
@@ -200,6 +219,11 @@ async def compact_if_needed(
                     len(summary), region_chars,
                 )
                 break
+            if len(_SUMMARY_CACHE) >= _MAX_CACHE_ENTRIES:
+                _SUMMARY_CACHE.clear()
+            _SUMMARY_CACHE[key] = (cut, fingerprint, summary)
+        elif merged_from:
+            # 增量合并出来的新检查点要更新缓存，否则下一轮还会从旧切点重算
             if len(_SUMMARY_CACHE) >= _MAX_CACHE_ENTRIES:
                 _SUMMARY_CACHE.clear()
             _SUMMARY_CACHE[key] = (cut, fingerprint, summary)
@@ -234,6 +258,7 @@ async def compact_if_needed(
             "passes": passes,
             "pruned": pruned,
             "mode": "summarized",
+            "merged_from": merged_from,
             "fingerprint": fingerprint if passes else "",
         },
     )
