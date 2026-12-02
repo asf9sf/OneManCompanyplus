@@ -146,31 +146,102 @@ def save_flow_graph(
     return data
 
 
-def collect_artifacts(project_dir: str | Path, *, limit: int = 12, max_chars: int = 900) -> list[dict]:
-    """收集项目内的产物文件（跳过内部记账文件），供 LLM 理解项目逻辑。"""
+_ARTIFACT_SKIP_DIRS = {
+    "nodes", ".git", "__pycache__", "node_modules", ".venv", "venv",
+    "dist", "build", "target", "vendor", ".next", ".nuxt", "coverage",
+    ".pytest_cache", ".mypy_cache", ".idea", ".vscode", ".turbo",
+}
+_ARTIFACT_SKIP_SUFFIXES = {
+    ".jsonl", ".log", ".tmp", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+    ".ico", ".pdf", ".zip", ".lock", ".map", ".min.js", ".min.css",
+}
+_ARTIFACT_SKIP_NAMES = {
+    "task_tree.yaml", "iteration.yaml", "verification.json", FLOW_GRAPH_FILENAME,
+    "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "poetry.lock", "uv.lock",
+}
+# 一上来就该被读的文件：项目说明、依赖清单、构建入口。它们决定了"这是个什么项目"。
+_ARTIFACT_DOC_NAMES = {"readme.md", "readme_zh.md", "readme_en.md", "agents.md", "claude.md"}
+_ARTIFACT_PRIORITY_NAMES = {
+    "package.json", "pyproject.toml", "setup.py", "requirements.txt",
+    "go.mod", "cargo.toml", "pom.xml", "build.gradle", "dockerfile",
+    "docker-compose.yml", "makefile", "tsconfig.json", "vite.config.ts",
+    "vite.config.js", "next.config.js", "config.yaml", "config.yml",
+}
+_ARTIFACT_ENTRY_STEMS = {
+    "main", "index", "app", "server", "client", "cli", "__main__", "manage",
+    "run", "start", "entry", "bootstrap", "wsgi", "asgi",
+}
+_ARTIFACT_CORE_DIRS = {"src", "lib", "app", "core", "server", "client", "api", "internal", "pkg"}
+_LOW_VALUE_DIRS = {"test", "tests", "__tests__", "docs", "doc", "examples", "example", "migrations", "fixtures"}
+
+
+def _artifact_priority(rel: Path) -> tuple:
+    """越小越先读：说明/依赖 > 入口文件 > 核心目录源码 > 其它源码 > 测试文档。"""
+    name = rel.name.lower()
+    score = 50
+    if name in _ARTIFACT_DOC_NAMES:
+        score = -10
+    elif name in _ARTIFACT_PRIORITY_NAMES:
+        score = 0
+    elif rel.stem.lower() in _ARTIFACT_ENTRY_STEMS:
+        score = 10
+    elif rel.parts and rel.parts[0].lower() in _ARTIFACT_CORE_DIRS:
+        score = 20
+    elif rel.suffix.lower() in {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java", ".kt", ".vue", ".svelte", ".rb", ".php", ".c", ".cpp", ".h"}:
+        score = 30
+    if any(part.lower() in _LOW_VALUE_DIRS for part in rel.parts[:-1]):
+        score += 40
+    return (score, len(rel.parts), str(rel).lower())
+
+
+def collect_artifacts(
+    project_dir: str | Path,
+    *,
+    limit: int = 60,
+    max_chars: int = 1_200,
+    max_total_chars: int = 120_000,
+) -> list[dict]:
+    """收集项目内的产物文件（跳过内部记账文件），供 LLM 理解项目逻辑。
+
+    不是"按路径扫前 N 个"——那样在大仓库里会整段落在同一个目录，架构图只能
+    看到冰山一角。这里先给候选文件打优先级（说明/依赖清单/入口/核心目录），
+    再按优先级读到字数预算为止，并给总字数上限，避免一次请求撑爆上下文。
+    """
     root = Path(project_dir)
     if not root.is_dir():
         return []
-    skip_dirs = {"nodes", ".git", "__pycache__", "node_modules", ".venv"}
-    skip_suffixes = {".jsonl", ".log", ".tmp", ".png", ".jpg", ".jpeg", ".gif", ".webp"}
-    skip_names = {"task_tree.yaml", "iteration.yaml", "verification.json", FLOW_GRAPH_FILENAME}
-    results: list[dict] = []
-    for p in sorted(root.rglob("*")):
+
+    candidates: list[tuple[tuple, Path, Path]] = []
+    for p in root.rglob("*"):
         if not p.is_file():
             continue
         rel = p.relative_to(root)
-        if any(part in skip_dirs for part in rel.parts):
+        if any(part in _ARTIFACT_SKIP_DIRS for part in rel.parts):
             continue
-        if p.suffix.lower() in skip_suffixes or p.name in skip_names or p.name.startswith("."):
+        name_lower = p.name.lower()
+        if name_lower in _ARTIFACT_SKIP_NAMES or rel.name.startswith("."):
+            continue
+        if any(name_lower.endswith(suffix) for suffix in _ARTIFACT_SKIP_SUFFIXES):
             continue
         try:
             size = p.stat().st_size
-            if size > 512 * 1024:
-                continue
+        except OSError:
+            continue
+        if size <= 0 or size > 512 * 1024:
+            continue
+        candidates.append((_artifact_priority(rel), rel, p))
+
+    candidates.sort(key=lambda item: item[0])
+
+    results: list[dict] = []
+    total_chars = 0
+    for _, rel, p in candidates:
+        if len(results) >= limit or total_chars >= max_total_chars:
+            break
+        try:
             text = p.read_text(encoding=ENCODING_UTF8, errors="replace")[:max_chars]
         except OSError:
             continue
+        total_chars += len(text)
         results.append({"path": str(rel).replace("\\", "/"), "content": text})
-        if len(results) >= limit:
-            break
     return results
