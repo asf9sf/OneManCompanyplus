@@ -36,6 +36,102 @@ from onemancompany.core.task_lifecycle import (
 NODES_DIR = NODES_DIR_NAME
 _STATUS_MIGRATION = {"complete": "completed"}
 
+# 一棵树里的节点上限。对齐 DSH 的 ``maxTasks``：不是担心内存，而是担心
+# 「某个环节开始自我复制」——巡检任务派生出巡检任务、holding 又挂回自己，
+# 没有上限的话是指数增长，几分钟就能把树撑到几万节点。
+DEFAULT_MAX_NODES = 256
+
+
+class TaskBoardFull(RuntimeError):
+    """节点数已达上限。**不复用旧 id**，直接失败——复用会让历史指错。"""
+
+    def __init__(self, limit: int, current: int) -> None:
+        super().__init__(
+            f"任务树已满：{current}/{limit}。这是自我增殖的保护阈值，"
+            f"请先处理已有节点，或显式调高 max_nodes。"
+        )
+        self.limit = limit
+        self.current = current
+
+
+class StaleRevision(RuntimeError):
+    """乐观锁失败：写入者拿到的是旧版本，说明这中间别人改过了。
+
+    对应 DSH 的 ``TEAM_TASK_STALE_REVISION``。调用方应当重新读取后再决定，
+    而不是强行覆盖——强行覆盖正是「刚解雇的员工又冒出任务」这类事故的成因。
+    """
+
+    def __init__(self, node_id: str, expected: int, actual: int) -> None:
+        super().__init__(
+            f"节点 {node_id} 版本已变：期望 r{expected}，实际 r{actual}。"
+            f"请重新读取节点后再提交修改。"
+        )
+        self.node_id = node_id
+        self.expected = expected
+        self.actual = actual
+
+
+# update_node 不允许改的字段：身份、结构、版本号本身。
+# 允许改 id 会让 revision 失去意义；允许改 revision 等于没有锁。
+_IMMUTABLE_NODE_FIELDS = frozenset(
+    {"id", "parent_id", "children_ids", "revision", "project_id"}
+)
+
+# 这些阶段的任务算"可能正在写文件"。已完成/失败的不会再去动磁盘。
+_WRITE_ACTIVE_PHASES = frozenset(
+    {TaskPhase.PENDING, TaskPhase.PROCESSING, TaskPhase.HOLDING}
+)
+
+
+def _normalize_scope(scope: str) -> str:
+    """统一写域写法：正斜杠、去掉 ``.`` 与 ``..``、小写。
+
+    小写是因为目标平台是 Windows——``Src/A.py`` 和 ``src/a.py`` 是同一个文件，
+    按大小写敏感去比会漏掉真实冲突。
+    """
+    text = (scope or "").strip().replace("\\", "/")
+    if not text:
+        return ""
+    parts: list[str] = []
+    for segment in text.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if parts:
+                parts.pop()
+            continue
+        parts.append(segment.lower())
+    return "/".join(parts)
+
+
+def _scopes_overlap(a: str, b: str) -> bool:
+    """两个规范化路径是否指向同一片区域（相等或互为前缀）。"""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def _resolve_max_nodes() -> int:
+    """从 config.yaml 读节点上限，读不到就用默认值。
+
+    结构::
+
+        task_tree:
+          max_nodes: 256
+    """
+    try:
+        from onemancompany.core.config import load_app_config
+
+        section = (load_app_config() or {}).get("task_tree") or {}
+        value = section.get("max_nodes") if isinstance(section, dict) else None
+        if isinstance(value, int) and value > 0:
+            return value
+    except Exception:  # 配置读不到不该影响建树
+        pass
+    return DEFAULT_MAX_NODES
+
 
 @dataclass
 class TaskNode:
@@ -103,6 +199,16 @@ class TaskNode:
     # Stable key for system-generated notification nodes so callers can dedupe
     # retries/recovery without relying on prompt text.
     event_key: str = ""
+
+    # 乐观锁版本号。每次通过 ``TaskTree.update_node()`` 修改就 +1。
+    # 老代码直接赋值不会推进它——所以它保护的是「走 update_node 的写入」，
+    # 不会给存量调用点制造误报。
+    revision: int = 0
+
+    # 这个节点会写哪些文件/目录（工作区相对路径）。用来发现并行任务的写域冲突：
+    # 两个正在跑的节点改同一批文件，几乎必然互相覆盖。**只警告，不阻止**——
+    # bash、格式化工具、代码生成器都能绕过任何静态声明。
+    write_scopes: list[str] = field(default_factory=list)
 
     # --- Content externalization tracking (not part of equality/repr) ---
     _content_dirty: bool = field(default=False, init=False, repr=False, compare=False)
@@ -227,6 +333,8 @@ class TaskNode:
             "handled_child_failure_ids": list(self.handled_child_failure_ids),
             "event_key": self.event_key,
             "directives_count": len(self.directives),
+            "revision": self.revision,
+            "write_scopes": list(self.write_scopes),
         }
 
     @classmethod
@@ -273,8 +381,11 @@ class TaskTree:
         self.root_id: str = ""
         self._nodes: dict[str, TaskNode] = {}
         self.current_branch: int = 0
+        self.max_nodes: int = _resolve_max_nodes()
 
     def create_root(self, employee_id: str, description: str) -> TaskNode:
+        if len(self._nodes) >= self.max_nodes:
+            raise TaskBoardFull(self.max_nodes, len(self._nodes))
         node = TaskNode(
             employee_id=employee_id,
             description=description,
@@ -293,9 +404,15 @@ class TaskTree:
         timeout_seconds: int = 3600,
         depends_on: list[str] | None = None,
         title: str = "",
+        write_scopes: list[str] | None = None,
     ) -> TaskNode:
         parent = self._nodes[parent_id]
         resolved_deps = depends_on or []
+
+        # 上限检查放在最前：越界之后再做任何校验都是浪费，而且报错信息
+        # 应该指向真正的原因（树满了），而不是后续某个依赖找不到。
+        if len(self._nodes) >= self.max_nodes:
+            raise TaskBoardFull(self.max_nodes, len(self._nodes))
 
         # Validate: all depends_on IDs must exist in the tree
         for dep_id in resolved_deps:
@@ -321,6 +438,7 @@ class TaskTree:
             project_id=self.project_id,
             timeout_seconds=timeout_seconds,
             depends_on=resolved_deps,
+            write_scopes=list(write_scopes or []),
         )
         parent.children_ids.append(child.id)
         self._nodes[child.id] = child
@@ -378,6 +496,72 @@ class TaskTree:
 
     def get_node(self, node_id: str) -> TaskNode | None:
         return self._nodes.get(node_id)
+
+    def update_node(
+        self,
+        node_id: str,
+        *,
+        expected_revision: int | None = None,
+        **changes,
+    ) -> TaskNode:
+        """带乐观锁的节点更新——**唯一**会让 ``revision`` 前进的入口。
+
+        ``expected_revision`` 传了才校验：写入者声明「我看到的是第 N 版」，
+        如果这中间别人已经改过，就抛 :class:`StaleRevision` 让调用方重读。
+
+        为什么需要这个：状态判断和状态写入之间是有时间差的。典型事故是
+        「读到 HOLDING → 准备挂巡检 → 这期间节点已被解雇/归档 → 巡检还是挂上
+        去了」。版本号把这段窗口显式暴露出来，而不是让它静默生效。
+        """
+        node = self._nodes.get(node_id)
+        if node is None:
+            raise KeyError(f"节点不存在: {node_id}")
+
+        if expected_revision is not None and node.revision != expected_revision:
+            raise StaleRevision(node_id, expected_revision, node.revision)
+
+        for key, value in changes.items():
+            if key in _IMMUTABLE_NODE_FIELDS:
+                raise AttributeError(f"字段 {key} 不可通过 update_node 修改")
+            if not hasattr(node, key):
+                raise AttributeError(f"TaskNode 没有字段 {key}")
+            setattr(node, key, value)
+
+        node.revision += 1
+        return node
+
+    def find_write_scope_overlaps(
+        self,
+        scopes: list[str],
+        *,
+        exclude_node_id: str = "",
+        only_active: bool = True,
+    ) -> list[tuple[str, str, str]]:
+        """找出与给定写域冲突的节点。
+
+        返回 ``[(node_id, 对方路径, 我方路径)]``。``only_active`` 只看还在跑的
+        节点——已经完成的节点写过的文件不会再动，没必要报警。
+
+        只返回警告，不阻止任何操作：这是提示，不是门禁。
+        """
+        normalized = [(s, _normalize_scope(s)) for s in scopes if s.strip()]
+        if not normalized:
+            return []
+
+        found: list[tuple[str, str, str]] = []
+        for node in self._nodes.values():
+            if node.id == exclude_node_id:
+                continue
+            if only_active and TaskPhase(node.status) not in _WRITE_ACTIVE_PHASES:
+                continue
+            for theirs in node.write_scopes:
+                norm_theirs = _normalize_scope(theirs)
+                if not norm_theirs:
+                    continue
+                for mine, norm_mine in normalized:
+                    if _scopes_overlap(norm_theirs, norm_mine):
+                        found.append((node.id, theirs, mine))
+        return found
 
     def get_children(self, node_id: str) -> list[TaskNode]:
         node = self._nodes.get(node_id)
