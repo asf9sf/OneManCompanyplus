@@ -199,7 +199,10 @@ def _resolve_trigger(employee_id: str, skill_name: str, trigger_name: str) -> st
             logger.debug("[hooks] Resolved trigger '{}' → {}", trigger_name, script)
             return f"bash {script}"
 
-    logger.warning(
+    # 技能里声明了 trigger、但没提供对应脚本，是很常见的正常情况（比如
+    # self-improving-agent 只带 SKILL.md）。这里原来打 WARNING，25 个员工
+    # 启动一次就刷几十条同步写盘的日志，纯属噪音，降到 debug。
+    logger.debug(
         "[hooks] Trigger '{}' in skill '{}' for {} has no script at {}/",
         trigger_name, skill_name, employee_id, skills_dir,
     )

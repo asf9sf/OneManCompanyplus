@@ -20,7 +20,7 @@ from starlette.responses import Response
 # ---------------------------------------------------------------------------
 # Single-file constants
 # ---------------------------------------------------------------------------
-from onemancompany.core.config import ENCODING_UTF8, ENV_OMC_DEBUG, LAUNCH_SH_FILENAME, LogLevel, DATA_DIR_NAME, DOT_ENV_FILENAME, PF_LEVEL, PF_REMOTE, SRC_DIR_NAME, SYSTEM_AGENT
+from onemancompany.core.config import ENCODING_UTF8, ENV_OMC_DEBUG, ENV_OMC_AUTO_RELOAD, LAUNCH_SH_FILENAME, LogLevel, DATA_DIR_NAME, DOT_ENV_FILENAME, PF_LEVEL, PF_REMOTE, SRC_DIR_NAME, SYSTEM_AGENT
 from onemancompany.core.models import EventType, HostingMode
 
 LOG_DIR_NAME = "logs"
@@ -263,6 +263,12 @@ async def _start_code_watcher() -> None:
     from onemancompany.core.events import CompanyEvent, event_bus
     from onemancompany.core.vessel import employee_manager
 
+    # 后端自动热重启开关。Windows 上 os.execv 之后进程经常接不上父进程，
+    # 表现为"服务刚起来又没了"。关掉后仍然通知前端有更新，但不自杀。
+    _auto_reload = os.environ.get(ENV_OMC_AUTO_RELOAD, "1").strip().lower() not in (
+        "0", "false", "no", "off",
+    )
+
 
     # Build set of founding employee manifest paths to watch
     from onemancompany.core.config import EMPLOYEES_DIR, EXEC_IDS, MANIFEST_FILENAME, invalidate_manifest_cache
@@ -271,8 +277,9 @@ async def _start_code_watcher() -> None:
     }
 
     class _CodeChangeHandler(FileSystemEventHandler):
-        def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        def __init__(self, loop: asyncio.AbstractEventLoop, auto_reload: bool = True) -> None:
             self._loop = loop
+            self._auto_reload = auto_reload
             self._pending_frontend: asyncio.TimerHandle | None = None
             self._pending_backend: asyncio.TimerHandle | None = None
             self._pending_manifest: asyncio.TimerHandle | None = None
@@ -339,6 +346,9 @@ async def _start_code_watcher() -> None:
                     agent=SYSTEM_AGENT,
                 )
             ))
+            if not self._auto_reload:
+                print("[code-watcher] Founding manifest changed — AUTO_RELOAD off, restart manually to apply")
+                return
             if employee_manager.is_idle():
                 print(f"[code-watcher] Founding manifest changed, restarting now (idle)")
                 asyncio.ensure_future(employee_manager._trigger_graceful_restart())
@@ -370,6 +380,9 @@ async def _start_code_watcher() -> None:
             ))
 
             # Auto-schedule graceful restart
+            if not self._auto_reload:
+                print(f"[code-watcher] {len(files)} backend file(s) changed — AUTO_RELOAD off, restart manually to apply")
+                return
             if employee_manager.is_idle():
                 print(f"[code-watcher] {len(files)} backend file(s) changed, restarting now (idle)")
                 asyncio.ensure_future(employee_manager._trigger_graceful_restart())
@@ -395,7 +408,7 @@ async def _start_code_watcher() -> None:
             self._on_change(event.src_path)
 
     loop = asyncio.get_running_loop()
-    handler = _CodeChangeHandler(loop)
+    handler = _CodeChangeHandler(loop, auto_reload=_auto_reload)
     observer = Observer()
 
     src_dir = str(SOURCE_ROOT / SRC_DIR_NAME)
@@ -587,11 +600,22 @@ async def lifespan(app: FastAPI):
         print(f"[startup] Registered {emp_data.get('name', emp_id)} ({emp_id}) — LangChain agent")
 
     # Load skill hooks for all registered employees
+    #
+    # 这一步要读几十个 SKILL.md（25 员工 × 6 技能），在线械盘上串行跑要 4.5 秒，
+    # 占掉整个启动阶段的大头。注册表按 (employee_id, event) 分 key，员工之间
+    # 互不干扰，所以直接并行读。
+    from concurrent.futures import ThreadPoolExecutor
     from onemancompany.core.skill_hooks import load_hooks_from_skills
+
+    _hook_emp_ids = [
+        _d.name for _d in sorted(_EMPLOYEES_DIR.iterdir())
+        if _d.is_dir() and (_d / "profile.yaml").exists()
+    ]
     _total_hooks = 0
-    for _emp_dir in sorted(_EMPLOYEES_DIR.iterdir()):
-        if _emp_dir.is_dir() and (_emp_dir / "profile.yaml").exists():
-            _total_hooks += load_hooks_from_skills(_emp_dir.name)
+    if _hook_emp_ids:
+        with ThreadPoolExecutor(max_workers=8, thread_name_prefix="hooks") as _pool:
+            for _n in _pool.map(load_hooks_from_skills, _hook_emp_ids):
+                _total_hooks += _n
     if _total_hooks:
         logger.info("[startup] Loaded {} skill hook(s) across all employees", _total_hooks)
 

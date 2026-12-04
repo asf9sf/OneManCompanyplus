@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from loguru import logger
+from starlette.concurrency import run_in_threadpool
 
 from onemancompany.agents.base import tracked_ainvoke
 from onemancompany.core.async_utils import spawn_background
@@ -3155,7 +3156,8 @@ async def import_workspace_endpoint(body: dict) -> dict:
 async def list_named_projects_endpoint() -> dict:
     """List all projects (v1 + v2)."""
     from onemancompany.core.project_archive import list_projects
-    return {"projects": list_projects()}
+    # 扫盘 + 读 yaml 是同步 IO，放线程池，别把事件循环卡住
+    return {"projects": await run_in_threadpool(list_projects)}
 
 
 @router.get("/api/projects/named/{project_id}")
@@ -3225,7 +3227,7 @@ async def archive_project_endpoint(project_id: str) -> dict:
 async def list_closed_projects_endpoint() -> dict:
     """已关闭 / 已归档的工作区列表（用于「已关闭」面板恢复）。"""
     from onemancompany.core.project_archive import list_closed_projects
-    return {"projects": list_closed_projects()}
+    return {"projects": await run_in_threadpool(list_closed_projects)}
 
 
 @router.post("/api/projects/{project_id}/close")
@@ -7692,6 +7694,9 @@ async def list_ceo_sessions():
     service = get_conversation_service()
     convs = service.list_by_phase(type=ConversationType.PROJECT.value)
     sessions = []
+    # 同一个项目会有多个会话，原来每个会话都把 project.yaml 读一遍，
+    # F 盘上 20 个会话就是 0.6 秒。项目文档在一次请求内不会变，读一次就够了。
+    _proj_cache: dict[str, dict | None] = {}
     for conv in convs:
         pid = conv.project_id or ""
         # Skip non-project conversations: default, empty, system projects
@@ -7699,7 +7704,9 @@ async def list_ceo_sessions():
             continue
         # Skip conversations for deleted/nonexistent projects
         base_pid = pid.split("/")[0]
-        proj = load_named_project(base_pid)
+        if base_pid not in _proj_cache:
+            _proj_cache[base_pid] = load_named_project(base_pid)
+        proj = _proj_cache[base_pid]
         if not proj:
             continue
         # Skip archived / closed projects — 归档是已完成，关闭是「先收起工作区」，

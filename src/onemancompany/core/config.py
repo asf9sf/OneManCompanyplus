@@ -139,6 +139,9 @@ from enum import Enum
 
 ENV_OMC_DEBUG = "OMC_DEBUG"
 IS_DEBUG = os.environ.get(ENV_OMC_DEBUG, "0") == "1"
+# 后端 .py 改动后是否自动 os.execv 热重启。默认开；设 0 只保留"前端有更新"通知。
+# 注意：.env 是在 main.py 里加载的，而本模块可能先被导入，所以求值时要现读环境变量。
+ENV_OMC_AUTO_RELOAD = "OMC_AUTO_RELOAD"
 ENV_OMC_EMPLOYEE_ID = "OMC_EMPLOYEE_ID"
 ENV_OMC_TASK_ID = "OMC_TASK_ID"
 ENV_OMC_PROJECT_ID = "OMC_PROJECT_ID"

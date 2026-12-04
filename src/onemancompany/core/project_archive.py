@@ -12,15 +12,16 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
-from loguru import logger
 import shutil
+import subprocess
 import threading
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 
 import yaml
+from loguru import logger
 
 from onemancompany.core.config import (
     NODES_DIR_NAME,
@@ -86,6 +87,38 @@ def _get_project_lock(project_id: str) -> threading.Lock:
         if project_id not in _project_locks:
             _project_locks[project_id] = threading.Lock()
         return _project_locks[project_id]
+
+
+# ---------------------------------------------------------------------------
+# 列表缓存
+#
+# list_projects() 每次要把每个项目的 project.yaml、每个 iteration 的 yaml 都读
+# 一遍，还要数一次文件。19 个项目在机械盘/网络盘上要 1~2 秒，而前端首屏会
+# 连着打 /api/bootstrap + /api/projects/named + /api/projects/closed 三个接口
+# ——等于同一份数据算三遍，用户看到的就是"卡住不动"。
+#
+# 这里加一层短 TTL 缓存：正常情况下命中的是同一份内存快照，写操作主动失效，
+# 另外用 TTL 兜住"目录在外部被改"的情况。只缓存只读数据，不改变任何写入行为。
+# ---------------------------------------------------------------------------
+_LIST_CACHE_TTL_SECONDS = 3.0
+_list_cache_lock = threading.Lock()
+# 单飞锁：前端首屏会同时打 bootstrap / named / closed 三个接口，
+# 缓存没命中时不能让三个线程各扫一遍盘。谁先拿到这把锁谁扫，其余等结果。
+_scan_lock = threading.Lock()
+# (timestamp, projects) — projects 为不可变快照，对外返回副本
+_list_cache: tuple[float, list[dict]] | None = None
+# project_id -> (目录 mtime, 文件数)
+_file_count_cache: dict[str, tuple[float, int]] = {}
+# ripgrep 是否可用。Windows 上没装 rg 时 subprocess 会抛 FileNotFoundError，
+# 每个项目都试一次就是十几个无谓的进程创建（~90ms/次）。
+_rg_available: bool | None = None
+
+
+def invalidate_project_list_cache() -> None:
+    """项目数据发生写入后清缓存，让下一次读取重新落盘扫描。"""
+    global _list_cache
+    with _list_cache_lock:
+        _list_cache = None
 
 
 def _rebase_project_dir(stored_path: str) -> Path:
@@ -404,6 +437,7 @@ def create_named_project(name: str, *, product_id: str = "") -> str:
     if product_id:
         _setup_product_worktree(slug, product_id)
 
+    invalidate_project_list_cache()
     return slug
 
 
@@ -510,6 +544,7 @@ def _save_iteration(project_id: str, iteration_id: str, doc: dict) -> None:
     lock = _get_project_lock(lock_key)
     with lock, open_utf(path, "w") as f:
         yaml.dump(doc, f, allow_unicode=True, default_flow_style=False)
+    invalidate_project_list_cache()
 
 
 def load_named_project(project_id: str) -> dict | None:
@@ -571,6 +606,7 @@ def archive_project(project_id: str) -> None:
         yaml.dump(proj, f, allow_unicode=True, default_flow_style=False)
 
     _cleanup_product_worktree(project_id, proj)
+    invalidate_project_list_cache()
 
     # Close project conversation so it disappears from CEO console
     try:
@@ -611,6 +647,7 @@ def close_workspace(project_id: str) -> dict | None:
     with lock, open_utf(path, "w") as f:
         yaml.dump(proj, f, allow_unicode=True, default_flow_style=False)
     logger.info("[close] 已关闭工作区 {}（代码与记录全部保留）", project_id)
+    invalidate_project_list_cache()
     return proj
 
 
@@ -627,6 +664,7 @@ def reopen_workspace(project_id: str) -> dict | None:
     with lock, open_utf(path, "w") as f:
         yaml.dump(proj, f, allow_unicode=True, default_flow_style=False)
     logger.info("[close] 已重新打开工作区 {}", project_id)
+    invalidate_project_list_cache()
     return proj
 
 
@@ -817,6 +855,10 @@ def list_project_files(project_id: str, limit: int = _LIST_FILES_LIMIT) -> list[
 
 def _list_files_ripgrep(project_dir: Path, limit: int) -> list[str] | None:
     """List files using ripgrep (respects .gitignore). Returns None if rg unavailable."""
+    global _rg_available
+    if _rg_available is False:
+        # 已经确认没装 rg，别再为每个项目 spawn 一次注定失败的进程。
+        return None
     try:
         cmd = ["rg", "--files", "--sort=modified", "--hidden"]
         # Explicitly exclude heavy dirs regardless of .gitignore presence
@@ -832,14 +874,20 @@ def _list_files_ripgrep(project_dir: Path, limit: int) -> list[str] | None:
         )
         if result.returncode not in (0, 1):  # 1 = no files found  # pragma: no cover
             return None  # pragma: no cover
+        _rg_available = True
         _out = (result.stdout or b"").decode("utf-8", errors="replace")
         lines = [l for l in _out.splitlines() if l.strip()]
         if len(lines) > limit:  # pragma: no cover
             logger.warning("[list_project_files] rg returned {} files, truncating to {}", len(lines), limit)  # pragma: no cover
             lines = lines[:limit]  # pragma: no cover
         return lines
-    except (FileNotFoundError, subprocess.TimeoutExpired) as e:  # pragma: no cover
-        logger.debug("[list_project_files] ripgrep unavailable or timed out: {}", e)  # pragma: no cover
+    except FileNotFoundError as e:  # pragma: no cover
+        # 只记一次，之后所有项目都走 os.walk
+        _rg_available = False
+        logger.debug("[list_project_files] ripgrep not installed, using os.walk: {}", e)
+        return None  # pragma: no cover
+    except subprocess.TimeoutExpired as e:  # pragma: no cover
+        logger.debug("[list_project_files] ripgrep timed out: {}", e)  # pragma: no cover
         return None  # pragma: no cover
 
 
@@ -860,16 +908,59 @@ def _list_files_walk(project_dir: Path, limit: int, project_id: str) -> list[str
 
 
 def _safe_file_count(project_id: str) -> int:
-    """Return file count for a project, returning 0 on any error."""
+    """Return file count for a project, returning 0 on any error.
+
+    按项目目录的 mtime 缓存：目录里增删文件会刷新 mtime，没动静就直接用上次
+    的数字，避免每次刷新列表都把整个工作区重新枚举一遍。
+    """
     try:
-        return len(list_project_files(project_id))
+        root = _resolve_project_path(project_id)
+        try:
+            mtime = root.stat().st_mtime
+        except OSError:
+            return 0
+
+        cached = _file_count_cache.get(project_id)
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
+
+        count = len(list_project_files(project_id))
+        _file_count_cache[project_id] = (mtime, count)
+        return count
     except Exception as e:
         logger.debug("[_safe_file_count] failed for {}: {}", project_id, e)
         return 0
 
 
 def list_projects() -> list[dict]:
-    """List all projects (v2 summary)."""
+    """List all projects (v2 summary).
+
+    3 秒 TTL 缓存；写操作会通过 invalidate_project_list_cache() 主动失效。
+    返回的是副本，调用方可以安全修改（原来就有人 pop 字段）。
+    """
+    global _list_cache
+
+    with _list_cache_lock:
+        cached = _list_cache
+        if cached is not None and time.monotonic() - cached[0] < _LIST_CACHE_TTL_SECONDS:
+            return [dict(p) for p in cached[1]]
+
+    with _scan_lock:
+        # 等锁期间别人可能已经扫完并写进缓存了，再确认一次
+        with _list_cache_lock:
+            cached = _list_cache
+            if cached is not None and time.monotonic() - cached[0] < _LIST_CACHE_TTL_SECONDS:
+                return [dict(p) for p in cached[1]]
+
+        projects = _scan_projects()
+
+        with _list_cache_lock:
+            _list_cache = (time.monotonic(), [dict(p) for p in projects])
+    return projects
+
+
+def _scan_projects() -> list[dict]:
+    """真正扫盘的那一层，只在缓存失效时执行。"""
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
     projects = []
     for d in sorted(PROJECTS_DIR.iterdir(), reverse=True):
