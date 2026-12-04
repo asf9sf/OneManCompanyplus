@@ -97,16 +97,19 @@ def _get_project_lock(project_id: str) -> threading.Lock:
 # 连着打 /api/bootstrap + /api/projects/named + /api/projects/closed 三个接口
 # ——等于同一份数据算三遍，用户看到的就是"卡住不动"。
 #
-# 这里加一层短 TTL 缓存：正常情况下命中的是同一份内存快照，写操作主动失效，
-# 另外用 TTL 兜住"目录在外部被改"的情况。只缓存只读数据，不改变任何写入行为。
+# 这里加一层"过期先给旧数据、后台静默刷新"的缓存（stale-while-revalidate）：
+# 命中时零 IO；过期时立刻把上一份快照返回给调用方，同时在后台线程重扫，
+# 谁都不用等扫盘。写操作主动清缓存，所以应用内关闭/恢复项目是立刻生效的。
 # ---------------------------------------------------------------------------
-_LIST_CACHE_TTL_SECONDS = 3.0
+_LIST_CACHE_TTL_SECONDS = 10.0
 _list_cache_lock = threading.Lock()
 # 单飞锁：前端首屏会同时打 bootstrap / named / closed 三个接口，
 # 缓存没命中时不能让三个线程各扫一遍盘。谁先拿到这把锁谁扫，其余等结果。
 _scan_lock = threading.Lock()
 # (timestamp, projects) — projects 为不可变快照，对外返回副本
 _list_cache: tuple[float, list[dict]] | None = None
+# 后台刷新是否在进行中（防止每次请求都起一个新线程）
+_refresh_inflight = threading.Lock()
 # project_id -> (目录 mtime, 文件数)
 _file_count_cache: dict[str, tuple[float, int]] = {}
 # ripgrep 是否可用。Windows 上没装 rg 时 subprocess 会抛 FileNotFoundError，
@@ -119,6 +122,25 @@ def invalidate_project_list_cache() -> None:
     global _list_cache
     with _list_cache_lock:
         _list_cache = None
+
+
+def _refresh_in_background() -> None:
+    """缓存过期时在后台重扫一次，不阻塞当前请求。"""
+    if not _refresh_inflight.acquire(blocking=False):
+        return  # 已经有一个在扫了
+
+    def _work() -> None:
+        try:
+            with _scan_lock:
+                projects = _scan_projects()
+            with _list_cache_lock:
+                _list_cache = (time.monotonic(), [dict(p) for p in projects])
+        except Exception as exc:  # 后台刷新失败不影响已有快照
+            logger.debug("[list_projects] background refresh failed: {}", exc)
+        finally:
+            _refresh_inflight.release()
+
+    threading.Thread(target=_work, name="project-list-refresh", daemon=True).start()
 
 
 def _rebase_project_dir(stored_path: str) -> Path:
@@ -935,7 +957,9 @@ def _safe_file_count(project_id: str) -> int:
 def list_projects() -> list[dict]:
     """List all projects (v2 summary).
 
-    3 秒 TTL 缓存；写操作会通过 invalidate_project_list_cache() 主动失效。
+    10 秒 TTL + 过期后台刷新（stale-while-revalidate）：命中零 IO，过期也不会
+    让调用方等扫盘。写操作会通过 invalidate_project_list_cache() 主动清缓存，
+    所以应用内关闭/恢复工作区是立刻生效的；TTL 只兜住"目录在外部被改"。
     返回的是副本，调用方可以安全修改（原来就有人 pop 字段）。
     """
     global _list_cache
@@ -945,11 +969,20 @@ def list_projects() -> list[dict]:
         if cached is not None and time.monotonic() - cached[0] < _LIST_CACHE_TTL_SECONDS:
             return [dict(p) for p in cached[1]]
 
+    # 缓存过期：先把上一份快照给出去，再让后台线程去重扫。
+    # 扫盘在这一步可能要好几秒（磁盘被后台任务占用时实测 7.5s），
+    # 让接口等它就是"打开页面转圈"的根源。
+    if cached is not None:
+        _refresh_in_background()
+        return [dict(p) for p in cached[1]]
+
+    # 完全没缓存（首次请求，或刚被写操作清掉）——这时必须同步扫，
+    # 否则返回空列表会让前端以为项目都没了。
     with _scan_lock:
         # 等锁期间别人可能已经扫完并写进缓存了，再确认一次
         with _list_cache_lock:
             cached = _list_cache
-            if cached is not None and time.monotonic() - cached[0] < _LIST_CACHE_TTL_SECONDS:
+            if cached is not None:
                 return [dict(p) for p in cached[1]]
 
         projects = _scan_projects()
